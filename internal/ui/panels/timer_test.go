@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
 )
 
@@ -50,5 +53,45 @@ func TestTimerRunningTakesPriorityOverPaused(t *testing.T) {
 	view := Timer(running, paused, nil, now, 60, false)
 	if strings.Contains(view, "⏸") || strings.Contains(view, "Stale paused") {
 		t.Errorf("paused state leaked through while running:\n%s", view)
+	}
+}
+
+// timerLine renders the Timer panel and returns its content line, ANSI
+// stripped, after checking every line fits the width.
+func timerLine(t *testing.T, running, paused *toggl.TimeEntry, width int) string {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(Timer(running, paused, viewProjects, viewNow, width, false)), "\n")
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w != width {
+			t.Fatalf("line is %d cells wide, want %d:\n%s", w, width, strings.Join(lines, "\n"))
+		}
+	}
+	return lines[1]
+}
+
+func TestTimerShowsSince(t *testing.T) {
+	running := &toggl.TimeEntry{ID: 1, ProjectID: 101, Description: "Deep work", Start: at(14, 11, 50), Duration: -1}
+	paused := &toggl.TimeEntry{ID: 2, Description: "Old task", Start: at(14, 11, 30), Stop: at(14, 11, 55), Duration: 25 * 60}
+
+	line := timerLine(t, running, nil, 80)
+	proj, since, clock := col(line, "ACME"), col(line, "since 11:50"), col(line, "00:10:00")
+	if proj < 0 || since < 0 || clock < 0 || !(proj < since && since < clock) {
+		t.Fatalf("want project, then since, then clock in %q", line)
+	}
+	if line := timerLine(t, nil, paused, 80); !strings.Contains(line, "since 11:30") {
+		t.Fatalf("paused timer = %q, want since 11:30", line)
+	}
+}
+
+func TestTimerDropsSinceWhenNarrow(t *testing.T) {
+	running := &toggl.TimeEntry{ID: 1, ProjectID: 101, Description: "Deep work", Start: at(14, 11, 50), Duration: -1}
+	line := timerLine(t, running, nil, 40)
+	if strings.Contains(line, "since") {
+		t.Fatalf("narrow timer kept since: %q", line)
+	}
+	for _, want := range []string{"Deep work", "ACME", "00:10:00"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("narrow timer lacks %q: %q", want, line)
+		}
 	}
 }

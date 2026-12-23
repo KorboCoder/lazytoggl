@@ -27,26 +27,39 @@ func Timer(running, paused *toggl.TimeEntry, projects map[int64]toggl.Project, n
 	return theme.Panel("Timer", line, width, 3, focused)
 }
 
+// renderTimerLine lays out "icon desc … project  since HH:MM  clock". The
+// start time drops before the description gets narrower than minDescW, as the
+// list's optional columns do.
 func renderTimerLine(e toggl.TimeEntry, icon string, accent lipgloss.Style, projects map[int64]toggl.Project, now time.Time, iw int) string {
 	clock := theme.FormatClock(e.Elapsed(now))
 	projName, projColor := projectLabel(e.ProjectID, projects)
+	since := "since " + e.Start.Local().Format("15:04")
+	gap := theme.Pad(gapW)
 
-	right := projName + "  " + clock
+	room := iw - lipgloss.Width(icon) - gapW // the description and its gap to the right part
+	right := projName + gap + clock
+	if room-lipgloss.Width(projName+gap+since+gap+clock) >= minDescW {
+		right = projName + gap + since + gap + clock
+	} else {
+		since = ""
+	}
+
 	desc := e.Description
 	if desc == "" {
 		desc = "(no description)"
 	}
-	descW := iw - 2 - len([]rune(right)) - 2
-	desc = theme.Truncate(desc, descW)
+	desc = theme.Truncate(desc, room-lipgloss.Width(right))
 
-	gap := iw - 2 - len([]rune(desc)) - len([]rune(right))
-	var projStyled string
+	projStyle := theme.MutedStyle
 	if projColor != "" {
-		projStyled = lipgloss.NewStyle().Foreground(lipgloss.Color(projColor)).Render(projName)
-	} else {
-		projStyled = theme.MutedStyle.Render(projName)
+		projStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(projColor))
 	}
-	return accent.Render(icon) + desc + theme.Pad(gap) + projStyled + "  " + accent.Render(clock)
+	styledRight := projStyle.Render(projName) + gap
+	if since != "" {
+		styledRight += theme.MutedStyle.Render(since) + gap
+	}
+	styledRight += accent.Render(clock)
+	return accent.Render(icon) + desc + theme.Pad(iw-lipgloss.Width(icon+desc+right)) + styledRight
 }
 
 // projectLabel returns the display name and color for a project ID; "—" with
