@@ -48,6 +48,7 @@ clock.
 | `d` | Delete — same targeting as `e`; immediate, undoable for 5 seconds |
 | `u` | Undo the pending delete (nothing has been sent yet) |
 | `j`/`k`, arrows | Navigate |
+| `/` | Filter the list as you type (description or project, every word); `enter` keeps it, `esc` clears it. Day totals and the Summary panel count only the matches |
 | `tab` | Switch panel focus |
 | `r` | Refresh |
 | `?` | Toggle help |

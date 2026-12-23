@@ -49,6 +49,15 @@
    computed from the loaded entries (zero requests), ticks with the running entry, and
    never takes focus. The threshold keeps every list column beside it; narrower
    terminals don't show it.
+12. **Filter** (`/`) — lazygit-style: a filter line at the bottom of the Entries panel
+   narrows the list as you type to entries whose description or project name holds
+   every word (ignoring case). Day headers show only days with matches, with the
+   matches' totals, and the Summary panel counts only the matches (`Summary ·
+   filtered`), so `/acme` answers "how long on ACME this week". `enter` keeps it
+   (title `Entries · /acme (5)`) and the list keys act on what's listed; `esc` clears
+   it. Zero requests. An entry started, logged, or saved that doesn't match stays
+   hidden, and the status says `· hidden by the filter`; `o` / `O` still measure gaps
+   against every entry.
 
 ## Non-functional requirements
 
@@ -84,10 +93,25 @@ toggles, `enter` acts on the selection.
 | `u` | anywhere | Undo the pending delete: the entry comes back as it was (running or paused too), and nothing is sent. The status line shows `deleted "<desc>" · u undo (Ns)` while it can be undone; after 5 seconds the `DELETE` is sent (1 request). One pending delete at a time: deleting another sends the first at once. A refresh keeps it hidden; a failed delete brings it back with the error |
 | `e` / `d` | Timer panel | Edit / delete whatever the panel is showing — the **running** entry, or the **paused** one if nothing is running — regardless of list selection |
 | `j` / `k`, arrows | list | Navigate |
+| `/` | anywhere | Filter the list: opens the filter line (on the current filter, to edit it) and focuses the list; see [Filter](#filter) |
+| `esc` | entries list, filter applied | Clear the filter, keeping the selected entry selected (an error popup showing closes first) |
 | `tab` | anywhere | Cycle panel focus |
 | `r` | anywhere | Refresh from API |
 | `?` | anywhere | Help overlay |
 | `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). With a delete pending or in flight, it is sent first and the app quits once it's answered (other keys wait; a delete that didn't go through is printed after exit); `q` again quits at once |
+
+### Filter
+
+While the filter line is open, keys edit it and no other key acts (`q`, `c`,
+`space`, `j`, … type letters). The help line shows its keys.
+
+| Key | Context | Action |
+|---|---|---|
+| letters, `backspace`, … | filter line | Edit the filter; the list, its day totals, and the Summary panel follow live. The cursor stays on its entry while it matches, else moves to the first match. No match → `no entries match "xyz"` |
+| `enter` | filter line | Keep the filter and give the keys back to the list (an empty filter just closes) |
+| `esc` | filter line | Clear the filter and close the line |
+| `up` / `down` | filter line | Move the list selection |
+| `ctrl+c` | filter line | Quit, as anywhere |
 
 ### Start dialog
 
