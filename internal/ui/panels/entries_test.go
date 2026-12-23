@@ -218,6 +218,28 @@ func TestOvernightRangeKeepsAlignment(t *testing.T) {
 	}
 }
 
+// A timer left running for days and a range ending ten days later are
+// wider than the usual columns: the columns widen so rows stay aligned and
+// within the panel (renderList checks every line is the panel's width).
+func TestLongDurationsKeepAlignment(t *testing.T) {
+	entries := append(viewEntries(),
+		toggl.TimeEntry{ID: 5, Description: "Forgotten timer", Start: viewNow.Add(-101 * time.Hour), Duration: -1},
+		fin(6, at(1, 23, 0), 10*24*time.Hour),
+	)
+	for _, width := range []int{100, 70, 50} {
+		lines := renderList(t, entries, width)
+		end := endCol(t, lineWith(t, lines, "Forgotten timer"), "101:00:00")
+		for desc, dur := range map[string]string{"Standup": "00:15:00", "Planning": "01:02:00"} {
+			if got := endCol(t, lineWith(t, lines, desc), dur); got != end {
+				t.Fatalf("width %d: %s's duration ends at %d, want %d:\n%s", width, desc, got, end, strings.Join(lines, "\n"))
+			}
+		}
+		if width == 100 && !strings.Contains(strings.Join(lines, "\n"), "23:00–23:00+10") {
+			t.Fatalf("width %d: no +10 range:\n%s", width, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 func TestNarrowDropOrder(t *testing.T) {
 	cases := []struct {
 		width     int

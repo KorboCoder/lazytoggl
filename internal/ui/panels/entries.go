@@ -231,7 +231,8 @@ type ListFilter struct {
 // View renders the panel at the given size, keeping the cursor scrolled into
 // view. rows are the listed rows, already filtered.
 func (m *Entries) View(rows []Row, projects map[int64]toggl.Project, now time.Time, width, height int, loading, focused bool, filter ListFilter) string {
-	cols := layoutColumns(theme.PanelInnerWidth(width), anyOvernight(rows))
+	rng, dur := columnWidths(rows, now)
+	cols := layoutColumns(theme.PanelInnerWidth(width), rng, dur)
 	visible := ListRows(height, filter.Input != "") // the filter line takes the last line
 	m.Scroll(len(rows), visible)
 
@@ -276,17 +277,16 @@ func entriesTitle(rows []Row, query string, width int) string {
 }
 
 const (
-	gutterW   = 2 // the cursor's and the running icon's columns, each
-	gapW      = 2 // between columns
-	durW      = 8 // HH:MM:SS
-	projW     = 12
-	rangeW    = 11 // HH:MM–HH:MM
-	dayMarkW  = 2  // the "+1" after a range that ends on a later day
-	minDescW  = 22 // optional columns drop before the description gets narrower
-	rowFixedW = 2*gutterW + gapW + durW
+	gutterW  = 2 // the cursor's and the running icon's columns, each
+	gapW     = 2 // between columns
+	durW     = 8 // HH:MM:SS
+	projW    = 12
+	rangeW   = 11 // HH:MM–HH:MM
+	dayMarkW = 2  // the "+1" after a range that ends on a later day
+	minDescW = 22 // optional columns drop before the description gets narrower
 	// fullListWidth is the narrowest Entries panel, borders included, that
 	// shows every column with an overnight range.
-	fullListWidth = 4 + rowFixedW + gapW + projW + gapW + rangeW + dayMarkW + minDescW
+	fullListWidth = 4 + 2*gutterW + gapW + durW + gapW + projW + gapW + rangeW + dayMarkW + minDescW
 )
 
 // columns is one frame's row layout, decided once from the panel's inner
@@ -298,21 +298,16 @@ const (
 // project first, then the range, so on a narrowing panel the range drops
 // first. A width of 0 means the column is dropped.
 type columns struct {
-	inner, desc, proj, rng int
+	inner, desc, proj, rng, dur int
 }
 
-// layoutColumns lays out rows for an inner width; overnight widens the range
-// column for a "+1" day mark, so it is decided from every row, not the visible
-// ones, and scrolling never shifts the columns.
-func layoutColumns(inner int, overnight bool) columns {
-	c := columns{inner: inner, desc: inner - rowFixedW}
+// layoutColumns lays out rows for an inner width, with the range and
+// duration columns rng and dur wide (see columnWidths).
+func layoutColumns(inner, rng, dur int) columns {
+	c := columns{inner: inner, desc: inner - 2*gutterW - gapW - dur, dur: dur}
 	if c.desc-gapW-projW >= minDescW {
 		c.proj = projW
 		c.desc -= gapW + projW
-	}
-	rng := rangeW
-	if overnight {
-		rng += dayMarkW
 	}
 	if c.proj > 0 && c.desc-gapW-rng >= minDescW {
 		c.rng = rng
@@ -322,13 +317,19 @@ func layoutColumns(inner int, overnight bool) columns {
 	return c
 }
 
-func anyOvernight(rows []Row) bool {
+// columnWidths is the widest range and duration among rows, at least rangeW
+// and durW: a "+1" day mark, or a timer running past 99 hours, widens its
+// column for every row. It is decided from every row, not the visible ones,
+// so scrolling never shifts the columns.
+func columnWidths(rows []Row, now time.Time) (rng, dur int) {
+	rng, dur = rangeW, durW
 	for _, r := range rows {
-		if r.Kind == RowEntry && !r.Entry.Running() && daysBetween(r.Entry.Start, r.Entry.Stop) > 0 {
-			return true
+		if r.Kind == RowEntry {
+			rng = max(rng, lipgloss.Width(clockRange(r.Entry)))
+			dur = max(dur, lipgloss.Width(theme.FormatClock(r.Entry.Elapsed(now))))
 		}
 	}
-	return false
+	return rng, dur
 }
 
 // daysBetween counts local calendar days from a to b.
@@ -396,7 +397,7 @@ func (c columns) render(r Row, selected bool, projects map[int64]toggl.Project, 
 		line += gap + cell(rng, text.Render(rng), c.rng)
 	}
 	clock := theme.FormatClock(e.Elapsed(now))
-	return line + gap + theme.Pad(durW-lipgloss.Width(clock)) + text.Render(clock)
+	return line + gap + theme.Pad(c.dur-lipgloss.Width(clock)) + text.Render(clock)
 }
 
 // header renders a day header: the label, its date when the label is relative,

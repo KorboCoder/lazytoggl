@@ -165,11 +165,22 @@ func SummaryView(s Summary, now time.Time, width, height int, loading bool) stri
 	if loading && s.Total() == 0 {
 		return theme.Panel(title, theme.MutedStyle.Render("loading…"), width, height, false)
 	}
-	inner := theme.PanelInnerWidth(width)
-	week := weekLines(s, now, inner)
+	inner, tw := theme.PanelInnerWidth(width), timeWidth(s)
+	week := weekLines(s, now, inner, tw)
 	room := height - 2 - 1 - 1 - len(week) // borders, day header, blank line
-	lines := append(dayLines(s.Day(), now, inner, room, empty), "")
+	lines := append(dayLines(s.Day(), now, inner, tw, room, empty), "")
 	return theme.Panel(title, strings.Join(append(lines, week...), "\n"), width, height, false)
+}
+
+// timeWidth is the time column's width: sumTimeW, or wider for a day over
+// 99 hours (a timer left running counts toward its start day). No project's
+// total, nor a folded rest, exceeds its day's.
+func timeWidth(s Summary) int {
+	w := sumTimeW
+	for _, d := range s.Week {
+		w = max(w, lipgloss.Width(theme.FormatTotal(d.Total)))
+	}
+	return w
 }
 
 // minProjectRows is how many project rows the day keeps on a short panel,
@@ -177,9 +188,9 @@ func SummaryView(s Summary, now time.Time, width, height int, loading bool) stri
 const minProjectRows = 3
 
 // dayLines is the day's header and up to room project rows (at least
-// minProjectRows); projects that don't fit fold into one "+N more" row. empty
-// is the line for a day with nothing counted.
-func dayLines(d DayTotal, now time.Time, w, room int, empty string) []string {
+// minProjectRows), totals tw wide; projects that don't fit fold into one "+N
+// more" row. empty is the line for a day with nothing counted.
+func dayLines(d DayTotal, now time.Time, w, tw, room int, empty string) []string {
 	label, date := dayLabel(d.Date, now), dayDate(d.Date)
 	if label == date {
 		date = ""
@@ -197,7 +208,7 @@ func dayLines(d DayTotal, now time.Time, w, room int, empty string) []string {
 	if room = max(room, minProjectRows); len(shown) > room {
 		shown, folded = d.Projects[:room-1], d.Projects[room-1:]
 	}
-	barW := w - sumNameW - 1 - 1 - sumTimeW
+	barW := w - sumNameW - 1 - 1 - tw
 	largest := d.Projects[0].Total
 	for _, p := range shown {
 		name := theme.Truncate(p.Name, sumNameW)
@@ -207,7 +218,7 @@ func dayLines(d DayTotal, now time.Time, w, room int, empty string) []string {
 			tstyle = theme.RunningStyle
 		}
 		lines = append(lines, cell(name, style.Render(name), sumNameW)+" "+
-			style.Render(eighthsBar(p.Total, largest, barW))+" "+rightCell(theme.FormatTotal(p.Total), tstyle, sumTimeW))
+			style.Render(eighthsBar(p.Total, largest, barW))+" "+rightCell(theme.FormatTotal(p.Total), tstyle, tw))
 	}
 	if len(folded) > 0 {
 		var rest time.Duration
@@ -215,15 +226,15 @@ func dayLines(d DayTotal, now time.Time, w, room int, empty string) []string {
 			rest += p.Total
 		}
 		more := fmt.Sprintf("+%d more", len(folded))
-		lines = append(lines, cell(more, theme.MutedStyle.Render(more), w-sumTimeW)+
-			rightCell(theme.FormatTotal(rest), theme.MutedStyle, sumTimeW))
+		lines = append(lines, cell(more, theme.MutedStyle.Render(more), w-tw)+
+			rightCell(theme.FormatTotal(rest), theme.MutedStyle, tw))
 	}
 	return lines
 }
 
-// weekLines is the week's header, one row per day, and a footnote when some
-// day isn't loaded.
-func weekLines(s Summary, now time.Time, w int) []string {
+// weekLines is the week's header, one row per day with its total tw wide,
+// and a footnote when some day isn't loaded.
+func weekLines(s Summary, now time.Time, w, tw int) []string {
 	monday := s.Week[0].Date
 	dates := weekDates(monday)
 	label, note := dates, ""
@@ -241,7 +252,7 @@ func weekLines(s Summary, now time.Time, w int) []string {
 			largest = max(largest, d.Total)
 		}
 	}
-	barW := w - 2 - sumLabelW - 1 - 1 - sumTimeW
+	barW := w - 2 - sumLabelW - 1 - 1 - tw
 	for i, d := range s.Week {
 		gutter := theme.Pad(2)
 		name := d.Date.Format("Mon 2")
@@ -258,12 +269,12 @@ func weekLines(s Summary, now time.Time, w int) []string {
 		line := gutter + cell(name, lstyle.Render(name), sumLabelW) + " "
 		switch {
 		case !d.covered():
-			line += theme.Pad(barW+1) + rightCell("·", theme.MutedStyle, sumTimeW)
+			line += theme.Pad(barW+1) + rightCell("·", theme.MutedStyle, tw)
 		case d.Total == 0 && d.State == DayFuture:
 		case d.Total == 0:
-			line += theme.Pad(barW+1) + rightCell("0m", theme.MutedStyle, sumTimeW)
+			line += theme.Pad(barW+1) + rightCell("0m", theme.MutedStyle, tw)
 		default:
-			line += stackedBar(d, largest, barW) + " " + rightCell(theme.FormatTotal(d.Total), lipgloss.NewStyle(), sumTimeW)
+			line += stackedBar(d, largest, barW) + " " + rightCell(theme.FormatTotal(d.Total), lipgloss.NewStyle(), tw)
 		}
 		lines = append(lines, line)
 	}

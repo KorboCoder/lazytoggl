@@ -311,6 +311,22 @@ func TestSummaryViewWidths(t *testing.T) {
 	}
 }
 
+// A timer running for 101 hours counts toward its start day, so its totals
+// are wider than "10h 05m": the time column widens and every line still fits.
+func TestSummaryViewLongTotals(t *testing.T) {
+	entries := []toggl.TimeEntry{
+		{ID: 1, ProjectID: 101, Start: sumNow.Add(-101 * time.Hour), Duration: -1}, // Dec 19, 07:00
+		pfin(2, 102, dec(19, 8, 0), 45*time.Minute),
+	}
+	lines := renderSummary(t, Summarize(entries, sumProjects, sumNow.Add(-101*time.Hour), sumNow), 24, false)
+	inner := theme.PanelInnerWidth(SummaryWidth)
+	for _, want := range []string{"ACME", "Internal", "Sat 19"} {
+		if l := lines[indexWith(t, lines, want)]; lipgloss.Width(strings.TrimRight(l, " ")) != inner {
+			t.Fatalf("the %s row ends at %d, want %d:\n%s", want, lipgloss.Width(strings.TrimRight(l, " ")), inner, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 func TestSummaryViewFoldsProjects(t *testing.T) {
 	projects := map[int64]toggl.Project{}
 	var entries []toggl.TimeEntry
@@ -349,10 +365,10 @@ func TestSummaryFitsKeepsListColumns(t *testing.T) {
 	if !SummaryFits(min) || SummaryFits(min-1) {
 		t.Fatalf("SummaryFits threshold is not %d", min)
 	}
-	if c := layoutColumns(theme.PanelInnerWidth(min-SummaryWidth), true); c.proj == 0 || c.rng == 0 {
+	if c := layoutColumns(theme.PanelInnerWidth(min-SummaryWidth), rangeW+dayMarkW, durW); c.proj == 0 || c.rng == 0 {
 		t.Fatalf("beside the summary at %d columns the list drops a column: %+v", min, c)
 	}
-	if c := layoutColumns(theme.PanelInnerWidth(min-SummaryWidth-1), true); c.rng != 0 {
+	if c := layoutColumns(theme.PanelInnerWidth(min-SummaryWidth-1), rangeW+dayMarkW, durW); c.rng != 0 {
 		t.Fatalf("fullListWidth is not the narrowest full layout: %+v", c)
 	}
 }
