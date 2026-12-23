@@ -207,6 +207,9 @@ func (c *Client) Start(ctx context.Context, req StartRequest) (TimeEntry, error)
 	if req.ProjectID != 0 {
 		body["project_id"] = req.ProjectID
 	}
+	if len(req.Tags) > 0 {
+		body["tags"] = req.Tags
+	}
 	path := fmt.Sprintf("/workspaces/%d/time_entries", c.workspaceID)
 	raw, err := c.do(ctx, http.MethodPost, path, body)
 	if err != nil {
@@ -226,6 +229,9 @@ func (c *Client) Log(ctx context.Context, req LogRequest) (TimeEntry, error) {
 	}
 	if req.ProjectID != 0 {
 		body["project_id"] = req.ProjectID
+	}
+	if len(req.Tags) > 0 {
+		body["tags"] = req.Tags
 	}
 	path := fmt.Sprintf("/workspaces/%d/time_entries", c.workspaceID)
 	raw, err := c.do(ctx, http.MethodPost, path, body)
@@ -257,6 +263,9 @@ func (c *Client) Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
 	} else {
 		body["project_id"] = nil
 	}
+	// Always the whole list, [] for none: Toggl creates tags named here
+	// that don't exist, and no tag_action means the list replaces the old.
+	body["tags"] = append([]string{}, entry.Tags...)
 	if entry.Running() {
 		body["duration"] = -1
 	} else {
@@ -414,13 +423,14 @@ func (c *Client) Quota() (Quota, bool) {
 // identified by a null/absent "stop" — the exact negative "duration"
 // convention for running entries is undocumented and not relied on.
 type timeEntryWire struct {
-	ID          int64   `json:"id"`
-	WorkspaceID int64   `json:"workspace_id"`
-	ProjectID   int64   `json:"project_id"`
-	Description string  `json:"description"`
-	Start       string  `json:"start"`
-	Stop        *string `json:"stop"`
-	Duration    int64   `json:"duration"`
+	ID          int64    `json:"id"`
+	WorkspaceID int64    `json:"workspace_id"`
+	ProjectID   int64    `json:"project_id"`
+	Description string   `json:"description"`
+	Start       string   `json:"start"`
+	Stop        *string  `json:"stop"`
+	Duration    int64    `json:"duration"`
+	Tags        []string `json:"tags"`
 }
 
 func (w timeEntryWire) toEntry() (TimeEntry, error) {
@@ -430,7 +440,7 @@ func (w timeEntryWire) toEntry() (TimeEntry, error) {
 	}
 	e := TimeEntry{
 		ID: w.ID, WorkspaceID: w.WorkspaceID, ProjectID: w.ProjectID,
-		Description: w.Description, Start: start,
+		Description: w.Description, Start: start, Tags: NormalizeTags(w.Tags),
 	}
 	if w.Stop == nil || *w.Stop == "" {
 		e.Duration = -1

@@ -3,6 +3,7 @@ package toggl
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -313,5 +314,48 @@ func TestMockQuotaDropsOldCalls(t *testing.T) {
 	now = start.Add(91 * time.Minute)
 	if q, ok := m.Quota(); ok {
 		t.Fatalf("Quota() = %+v with every call over an hour old, want no reading", q)
+	}
+}
+
+func TestMockKeepsTags(t *testing.T) {
+	m := NewMock()
+	ctx := context.Background()
+	started, err := m.Start(ctx, StartRequest{Description: "a", Tags: []string{"b", " A ", "a"}})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !slices.Equal(started.Tags, []string{"A", "b"}) {
+		t.Fatalf("started tags = %q, want [A b]", started.Tags)
+	}
+	now := time.Now()
+	logged, err := m.Log(ctx, LogRequest{Description: "l", Start: now.Add(-time.Hour), Stop: now, Tags: []string{"meeting"}})
+	if err != nil {
+		t.Fatalf("Log: %v", err)
+	}
+	if !slices.Equal(logged.Tags, []string{"meeting"}) {
+		t.Fatalf("logged tags = %q, want [meeting]", logged.Tags)
+	}
+	logged.Tags = nil
+	updated, err := m.Update(ctx, logged)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if updated.Tags != nil {
+		t.Fatalf("updated tags = %q, want none", updated.Tags)
+	}
+}
+
+func TestMockSeedsTags(t *testing.T) {
+	entries, _ := NewMock().RecentEntries(context.Background())
+	seen := map[string]bool{}
+	for _, e := range entries {
+		for _, tag := range e.Tags {
+			seen[tag] = true
+		}
+	}
+	for _, want := range []string{"meeting", "deep-work", "bug"} {
+		if !seen[want] {
+			t.Errorf("no seeded entry tagged %q", want)
+		}
 	}
 }

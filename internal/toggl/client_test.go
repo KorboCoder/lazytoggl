@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -809,5 +810,109 @@ func TestQuotaConcurrentReads(t *testing.T) {
 	wg.Wait()
 	if q, ok := c.Quota(); !ok || q.Remaining != 27 {
 		t.Fatalf("Quota() = %+v, %v; want 27 left", q, ok)
+	}
+}
+
+func TestRecentEntriesDecodesTags(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, []map[string]any{
+			{"id": 1, "workspace_id": 555, "description": "a", "start": "2026-07-15T10:00:00Z",
+				"stop": "2026-07-15T11:00:00Z", "duration": 3600, "tags": []string{"deep-work", "Bug", "bug"}},
+			{"id": 2, "workspace_id": 555, "description": "b", "start": "2026-07-15T09:00:00Z",
+				"stop": "2026-07-15T09:30:00Z", "duration": 1800, "tags": nil},
+		})
+	})
+	entries, err := c.RecentEntries(context.Background())
+	if err != nil {
+		t.Fatalf("RecentEntries: %v", err)
+	}
+	if got := entries[0].Tags; !slices.Equal(got, []string{"Bug", "deep-work"}) {
+		t.Fatalf("tags = %q, want [Bug deep-work]", got)
+	}
+	if entries[1].Tags != nil {
+		t.Fatalf("null tags decoded as %q, want none", entries[1].Tags)
+	}
+}
+
+// rawBody captures a request body as raw JSON per field, so a test can tell
+// [] from null from a missing field.
+func rawBody(t *testing.T, resp map[string]any) (*Client, *map[string]json.RawMessage) {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&raw)
+		writeJSON(w, 200, resp)
+	})
+	return c, &raw
+}
+
+var runningResp = map[string]any{"id": 1, "workspace_id": 555, "description": "fix",
+	"start": "2026-07-15T10:00:00Z", "stop": nil, "duration": -1, "tags": []string{"bug"}}
+
+var finishedResp = map[string]any{"id": 3, "workspace_id": 555, "description": "x",
+	"start": "2026-07-15T09:00:00Z", "stop": "2026-07-15T10:00:00Z", "duration": 3600}
+
+func TestStartSendsTags(t *testing.T) {
+	c, raw := rawBody(t, runningResp)
+	e, err := c.Start(context.Background(), StartRequest{Description: "fix", Tags: []string{"bug", "new one"}})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["bug","new one"]` {
+		t.Fatalf("tags sent as %s, want [\"bug\",\"new one\"]", got)
+	}
+	if !slices.Equal(e.Tags, []string{"bug"}) {
+		t.Fatalf("entry tags = %q, want the response's [bug]", e.Tags)
+	}
+}
+
+func TestStartOmitsTagsWhenNone(t *testing.T) {
+	c, raw := rawBody(t, runningResp)
+	if _, err := c.Start(context.Background(), StartRequest{Description: "fix"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if v, has := (*raw)["tags"]; has {
+		t.Fatalf("tags sent as %s for an entry with none", v)
+	}
+}
+
+func TestLogSendsTags(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 14, 11, 30, 0, 0, time.UTC)
+	if _, err := c.Log(context.Background(), LogRequest{Description: "x", Start: start, Stop: start.Add(time.Hour), Tags: []string{"meeting"}}); err != nil {
+		t.Fatalf("Log: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["meeting"]` {
+		t.Fatalf("tags sent as %s, want [\"meeting\"]", got)
+	}
+}
+
+// A PUT always carries the whole list, so it replaces the entry's tags.
+func TestUpdateSendsTags(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 15, 9, 0, 0, 0, time.UTC)
+	if _, err := c.Update(context.Background(), TimeEntry{ID: 3, Description: "x", Start: start,
+		Stop: start.Add(time.Hour), Tags: []string{"deep-work"}}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["deep-work"]` {
+		t.Fatalf("tags sent as %s, want [\"deep-work\"]", got)
+	}
+}
+
+// No tags is an empty list, not null or a missing field: a PUT without
+// tags would keep the old ones.
+func TestUpdateClearsTagsWithEmptyList(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 15, 9, 0, 0, 0, time.UTC)
+	e, err := c.Update(context.Background(), TimeEntry{ID: 3, Description: "x", Start: start, Stop: start.Add(time.Hour)})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `[]` {
+		t.Fatalf("tags sent as %q, want []", got)
+	}
+	if e.Tags != nil {
+		t.Fatalf("decoded tags = %q, want none", e.Tags)
 	}
 }

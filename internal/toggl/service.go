@@ -27,12 +27,14 @@ type LogRequest struct {
 	Description string
 	ProjectID   int64 // 0 means no project
 	Start, Stop time.Time
+	Tags        []string
 }
 
 // StartRequest describes a new time entry to start.
 type StartRequest struct {
 	Description string
 	ProjectID   int64
+	Tags        []string
 }
 
 // Service is the seam between the UI and Toggl data. The Phase 1 prototype
