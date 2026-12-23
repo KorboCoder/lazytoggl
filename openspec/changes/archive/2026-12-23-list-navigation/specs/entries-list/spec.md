@@ -76,5 +76,5 @@ The app SHALL set the terminal window title to `▶ HH:MM <description> · lazyt
 - **THEN** no title is sent
 
 #### Scenario: Paused and idle
-- **WHEN** the user pauses the running entry with `space`, then stops nothing else and deletes it
+- **WHEN** the user pauses the running entry with `space`, then deletes it from the Timer panel
 - **THEN** the title becomes `⏸ 00:12 Writing project plan · lazytoggl`, then `lazytoggl`
