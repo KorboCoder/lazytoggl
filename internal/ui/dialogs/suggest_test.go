@@ -56,15 +56,15 @@ func TestSuggestionsDedupeNewestFirst(t *testing.T) {
 	}
 }
 
-func TestSuggestionsSkipBlankAndArchived(t *testing.T) {
+func TestSuggestionsSkipBlankAndArchivedDropUnknownProject(t *testing.T) {
 	got := buildSuggestions([]toggl.TimeEntry{
 		entry("", 101, 1),
 		entry("   ", 0, 2),
 		entry("Old work", 103, 3), // Old Client is archived
 		entry("Lost project", 999, 4),
 	}, listProjects)
-	if len(got) != 1 || got[0] != (suggestion{"Lost project", 999}) {
-		t.Fatalf("suggestions = %+v, want only Lost project", got)
+	if len(got) != 1 || got[0] != (suggestion{"Lost project", 0}) {
+		t.Fatalf("suggestions = %+v, want only Lost project, with no project", got)
 	}
 }
 

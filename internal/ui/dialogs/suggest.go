@@ -32,11 +32,13 @@ const maxSuggestions = 5
 // buildSuggestions lists each distinct description and project pair among
 // entries once, most recent first. Blank descriptions are skipped, and so
 // are archived projects: no project list offers them, and Toggl won't start
-// an entry on one.
+// an entry on one. A project not among projects (deleted, or projects never
+// loaded) is dropped from its suggestion: the row couldn't name it, and its
+// ID may fail at Toggl.
 func buildSuggestions(entries []toggl.TimeEntry, projects []toggl.Project) []suggestion {
-	archived := map[int64]bool{}
+	active := map[int64]bool{}
 	for _, p := range projects {
-		archived[p.ID] = !p.Active
+		active[p.ID] = p.Active
 	}
 	sorted := append([]toggl.TimeEntry(nil), entries...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Start.After(sorted[j].Start) })
@@ -44,7 +46,11 @@ func buildSuggestions(entries []toggl.TimeEntry, projects []toggl.Project) []sug
 	var out []suggestion
 	for _, e := range sorted {
 		s := suggestion{Description: e.Description, ProjectID: e.ProjectID}
-		if strings.TrimSpace(s.Description) == "" || archived[s.ProjectID] || seen[s] {
+		isActive, known := active[s.ProjectID]
+		if !known {
+			s.ProjectID = 0
+		}
+		if strings.TrimSpace(s.Description) == "" || (known && !isActive) || seen[s] {
 			continue
 		}
 		seen[s] = true

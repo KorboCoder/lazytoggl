@@ -9,11 +9,15 @@ the keys that select, pick, and close them.
 ## Requirements
 
 ### Requirement: What is suggested
-The start dialog (`c`, `enter` to resume) and the log dialog (`m`, `o`, `O`) SHALL suggest past entries for the description, taken from the entries already loaded and with no request. Each suggestion SHALL be a distinct pair of description and project, listed most recent first. Entries with a blank description, and entries whose project is archived, SHALL NOT be suggested. The edit dialog SHALL show no suggestions.
+The start dialog (`c`, `enter` to resume) and the log dialog (`m`, `o`, `O`) SHALL suggest past entries for the description, taken from the entries already loaded and with no request. Each suggestion SHALL be a distinct pair of description and project, listed most recent first. Entries with a blank description, and entries whose project is archived, SHALL NOT be suggested. An entry whose project isn't among the loaded projects (deleted, or projects not loaded) SHALL be suggested with no project. The edit dialog SHALL show no suggestions.
 
 #### Scenario: One row per description and project
 - **WHEN** the loaded entries include `Standup` on Internal twice and `Standup` with no project once
 - **THEN** the suggestions for `stand` are `Standup` on Internal and `Standup` with no project, each once, the more recent first
+
+#### Scenario: Unknown project
+- **WHEN** a loaded entry `Yesterday task` references a project that isn't among the loaded projects, and the user picks its suggestion and presses `enter`
+- **THEN** the project row reads `(none)` after the pick, and the timer starts on `Yesterday task` with no project
 
 #### Scenario: No request
 - **WHEN** the user opens the start dialog, types, and picks a suggestion

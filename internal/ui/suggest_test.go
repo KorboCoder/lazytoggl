@@ -135,3 +135,19 @@ func TestEditShowsNoSuggestions(t *testing.T) {
 	d.dialogContains("Edit entry")
 	d.dialogLacks("suggestions")
 }
+
+// A past entry whose project isn't among the loaded ones (deleted, or in a
+// list that never loaded) is offered with no project: the row can't name it,
+// and starting on its ID would fail at Toggl and spend the request.
+func TestStartSuggestionUnknownProjectStartsWithoutOne(t *testing.T) {
+	d := newDriver(t)
+	for i := range d.m.entries {
+		if d.m.entries[i].ID == 3 {
+			d.m.entries[i].ProjectID = 999
+		}
+	}
+	d.keys("c", "yest", "down", "enter")
+	d.dialogContains("(none)")
+	d.key("enter")
+	wantRunning(t, d, "Yesterday task", 0)
+}

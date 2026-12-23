@@ -25,7 +25,8 @@
    description/project. Typing a description in the start or log dialog also
    suggests past entries, as in the Toggl app: distinct description + project pairs
    from the loaded entries, most recent first. Picking one fills in both, at no
-   request.
+   request. A project that isn't loaded (deleted on the web) is left out of its
+   suggestion, which then fills in the description alone.
 8. **Projects** — pick, clear, or create an entry's project in the start, edit, and log
    dialogs, from a project row's picker or by typing `@` in the description (as in
    the Toggl app). The list is "No project" (when there is one to remove), then
