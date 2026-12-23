@@ -440,8 +440,8 @@ const gapIndent = 2
 // gap renders a gap row after the gutters: "┄ 45m untracked" indented in
 // the description column and the span in the range column, the duration
 // column left empty for tracked time. The description column always holds
-// the label (minDescW). Without a range column the span
-// follows the label while it fits; then it drops, then " untracked".
+// the label (minDescW). Without a range column the span follows the label
+// while it fits; then it drops, then " untracked".
 func (c columns) gap(r Row) string {
 	length := theme.FormatTotal(r.To.Sub(r.From))
 	span := r.From.Local().Format("15:04") + "–" + r.To.Local().Format("15:04")
@@ -450,11 +450,8 @@ func (c columns) gap(r Row) string {
 	styled := faint.Render("┄ ") + muted.Render(length) + faint.Render(" untracked")
 	indent := theme.Pad(gapIndent)
 
-	if c.rng > 0 {
-		w := c.desc - gapIndent
-		if c.proj > 0 {
-			w += gapW + c.proj
-		}
+	if c.rng > 0 { // a range column implies a project column (layoutColumns)
+		w := c.desc - gapIndent + gapW + c.proj
 		return indent + cell(label, styled, w) + theme.Pad(gapW) + faint.Render(span)
 	}
 
