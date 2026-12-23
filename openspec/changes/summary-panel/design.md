@@ -112,9 +112,11 @@ color with cumulative rounding to whole cells, so segments never leave gaps. Eve
 line is built to exactly the inner width with `lipgloss.Width` and `theme.Truncate`;
 `theme.Panel` draws the box.
 
-When the panel is too short, projects that don't fit fold into a muted `+N more` row
-with their summed time, leaving the week section whole; below that the panel's bottom
-rows are cut, as `theme.Panel` does for any panel.
+Projects that don't fit fold into a muted `+N more` row with their summed time, leaving
+the week whole. The day always keeps three project rows (two and the fold, or three
+projects): on a shorter panel the week's last days are cut instead, as `theme.Panel`
+does for any panel, because the day is the summary's main answer and the last rows of a
+week are most often days that haven't happened yet.
 
 - *Alternative:* a 7-column vertical chart for the week. Rejected: it needs several rows
   of height for a coarse resolution and can't show per-day totals as text.

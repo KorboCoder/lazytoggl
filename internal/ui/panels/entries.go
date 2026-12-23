@@ -178,6 +178,9 @@ const (
 	dayMarkW  = 2  // the "+1" after a range that ends on a later day
 	minDescW  = 22 // optional columns drop before the description gets narrower
 	rowFixedW = 2*gutterW + gapW + durW
+	// fullListWidth is the narrowest Entries panel, borders included, that
+	// shows every column with an overnight range.
+	fullListWidth = 4 + rowFixedW + gapW + projW + gapW + rangeW + dayMarkW + minDescW
 )
 
 // columns is one frame's row layout, decided once from the panel's inner
@@ -294,14 +297,5 @@ func (c columns) render(r Row, selected bool, projects map[int64]toggl.Project, 
 // and the day total right-aligned under the duration column. A narrow panel
 // drops the date, then truncates the label; the total always stays.
 func (c columns) header(r Row) string {
-	total := theme.FormatTotal(r.Total)
-	room := c.inner - gutterW - gapW - lipgloss.Width(total)
-	label := theme.Truncate(r.Label, room)
-	left := theme.HeaderStyle.Render(label)
-	if date := " · " + r.Date; r.Date != "" && lipgloss.Width(label+date) <= room {
-		label += date
-		left += theme.MutedStyle.Render(date)
-	}
-	return theme.Pad(gutterW) + left + theme.Pad(c.inner-gutterW-lipgloss.Width(label)-lipgloss.Width(total)) +
-		theme.HeaderStyle.Render(total)
+	return theme.Pad(gutterW) + headerLine(r.Label, theme.FormatTotal(r.Total), c.inner-gutterW, r.Date)
 }
