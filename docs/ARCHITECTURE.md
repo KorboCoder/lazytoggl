@@ -97,10 +97,19 @@ read 2026-12-23) say of `tags` on both `POST` and `PUT`: "Names of tags to add/r
 If name does not exist as tag, one will be created automatically", with a `tag_action`
 (`add`/`delete`) "used when updating an existing time entry", which lazytoggl never
 sends. So a new tag costs no request of its own, and no tags endpoint is called: the
-dialogs offer the tags of the loaded entries. **Not checked live:** that a `PUT`
-without `tag_action` replaces the list, that `"tags": []` clears it, and whether a
-name differing only in case from an existing tag reuses it. The entry is patched from
-the `PUT`'s response, so a kept tag would show as kept.
+dialogs offer the tags of the loaded entries.
+
+**Not checked live** (each needs one real request on a test entry):
+
+- That a `PUT` without `tag_action` replaces the list rather than adding to it.
+- That a `PUT` with `"tags": []` clears every tag. If Toggl treats `[]` as "no
+  change", removing the last tag silently does nothing.
+- Whether a tag name differing only in case from an existing one (`Bug` vs `bug`)
+  reuses that tag or creates a second. The client dedupes ignoring case, so a
+  workspace holding both spellings would show only the first.
+
+The entry is patched from the `PUT`'s response, so a tag Toggl kept would show as kept
+rather than looking removed.
 
 A running entry is identified by a null/absent `"stop"` field. Toggl's own docs
 describe the running entry's `"duration"` as a negative number encoding the start
