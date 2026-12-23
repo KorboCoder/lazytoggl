@@ -702,7 +702,7 @@ func (m Model) View() string {
 	helpView := " " + m.helpLine(m.width-1)
 	entriesH := m.entriesHeight()
 
-	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
+	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.todayTotal(), m.projects, m.now, m.width, m.focus == focusTimer)
 	rows := m.rows()
 	entriesW := m.entriesWidth()
 	filter := panels.ListFilter{Query: m.query()}
@@ -739,6 +739,18 @@ func (m Model) View() string {
 		}
 	}
 	return view
+}
+
+// todayTotal is the Timer panel's "today": every loaded entry that starts
+// today, listed or not, as the unfiltered Today header counts them.
+func (m Model) todayTotal() time.Duration {
+	var d time.Duration
+	for _, e := range m.entries {
+		if sameDay(e, m.now) {
+			d += e.Elapsed(m.now)
+		}
+	}
+	return d
 }
 
 // timerH is the Timer panel's height; the Entries panel starts below it.

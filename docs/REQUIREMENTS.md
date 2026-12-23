@@ -12,8 +12,11 @@
    and project picker. `enter` on the description logs it (1 request); it never stops
    a running timer.
 5. **Active-timer panel** showing the running entry's description, project, start
-   time (`since 11:48`), and a live-ticking elapsed time (computed locally from the
-   entry's start timestamp — no API calls to tick).
+   time (`since 11:48`), today's tracked total (`· today 1h 29m`, the unfiltered
+   `Today` header's number, ticking with the timer), and a live-ticking elapsed time
+   (computed locally from the entry's start timestamp — no API calls to tick). On a
+   narrow terminal `since` drops first, then the total, so the total stays visible
+   where the Summary panel doesn't fit.
 6. **Recent entries list** — today plus the past several days, grouped by day. Each row
    shows the description, project, clock range in 24-hour local time (`09:12–10:14`;
    `11:48–now` while running; `23:30–00:45+1` when it stops on a later day), and
@@ -300,7 +303,7 @@ that it drops off on the next refresh.
 
 ```
 ╭─ Timer ──────────────────────────────────────────────────────────────────────╮
-│ ▶ Writing project plan                           ACME  since 17:43  00:12:01 │
+│ ▶ Writing project plan            ACME  since 17:43 · today 1h 29m  00:12:01 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ Entries ────────────────────────────────────────────────────────────────────╮
 │   Today · Wed, Dec 23                                                 1h 29m │
@@ -338,7 +341,8 @@ At 110 columns the Summary panel sits beside the list (cursor on yesterday's ent
 ╰────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────╯
 ```
 
-- When idle, the Timer panel shows a muted "no timer running — press c to start".
+- When idle, the Timer panel shows a muted "no timer running — press c to start ·
+  today 1h 29m" (on a narrow terminal "no timer running · today 1h 29m").
 - Dialogs (start, edit, log, help) render as centered popups over the panels,
   lazygit-style.
 
