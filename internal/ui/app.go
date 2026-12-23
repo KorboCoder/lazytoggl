@@ -189,7 +189,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			h.Resize(msg.Width, msg.Height)
 		}
 		// The filter line scrolls within the panel: prompt and cursor aside.
+		// Re-placing the cursor rescrolls the text to the new width.
 		m.filter.Width = theme.PanelInnerWidth(m.entriesWidth()) - lipgloss.Width(m.filter.Prompt) - 1
+		m.filter.SetCursor(m.filter.Position())
 		return m, nil
 
 	case tickMsg:

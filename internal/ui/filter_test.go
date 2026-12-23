@@ -417,3 +417,19 @@ func TestSummaryFollowsFilter(t *testing.T) {
 		t.Fatalf("summary still counts Standup (no project):\n%s", right)
 	}
 }
+
+// A filter typed on a wide terminal still fits the line after the terminal
+// narrows, before the next keystroke.
+func TestFilterLineFitsAfterNarrowing(t *testing.T) {
+	d := newDriver(t)
+	d.key("/")
+	d.typeText("a very long filter query that will not fit the title")
+	mm, _ := d.m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
+	d.m = mm.(Model)
+	for i, l := range strings.Split(view(d), "\n") {
+		if w := ansi.StringWidth(l); w > 40 {
+			t.Fatalf("line %d is %d cells on a 40-column terminal:\n%s", i, w, view(d))
+		}
+	}
+	wantView(t, d, "the title")
+}
