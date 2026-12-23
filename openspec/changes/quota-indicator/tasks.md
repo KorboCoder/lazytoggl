@@ -22,6 +22,6 @@ the driver in `internal/ui/driver_test.go`, with the app clock at `fixedNow`.
 
 ## 4. Docs and verification
 
-- [ ] 4.1 `docs/ARCHITECTURE.md`: the quota headers are read (cost 0) and `Service.Quota`; `docs/REQUIREMENTS.md`: the status bar's quota and the 402 notice; `docs/PLAN.md`: a decisions row. Verify by reading them against `proposal.md`
+- [x] 4.1 `docs/ARCHITECTURE.md`: the quota headers are read (cost 0) and `Service.Quota`; `docs/REQUIREMENTS.md`: the status bar's quota and the 402 notice; `docs/PLAN.md`: a decisions row. Verify by reading them against `proposal.md`
 - [ ] 4.2 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean
 - [ ] 4.3 Build and drive `-mock` in tmux at 120 and 60 columns: the count drops per action, and the undo hint wins on the narrow terminal

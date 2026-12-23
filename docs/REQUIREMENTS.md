@@ -40,7 +40,13 @@
 - Graceful offline/error behavior: failures surface in the status bar; the UI never
   crashes or blocks on the network.
 - Strict API request budget (Free plan: 30 requests/hour). Rate-limit responses
-  (HTTP 402) show a "rate limited — try again later" message with no automatic retries.
+  (HTTP 402) show a "rate limited — try again later" message with no automatic retries;
+  the notice says when the quota resets when it's known.
+- The status bar shows the budget left, right-aligned, from Toggl's quota headers (no
+  extra request): `27 req left` muted; at 10 or fewer `4 req left · resets 41m` in
+  amber, at 3 or fewer red. Nothing before the first response, nothing once the reset
+  time passes. On a narrow terminal it is dropped before the status or the undo hint
+  is shortened.
 - Adaptive styling for light and dark terminals.
 
 ## Keymap

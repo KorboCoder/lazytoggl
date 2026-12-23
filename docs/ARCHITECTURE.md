@@ -10,7 +10,7 @@ lazytoggl/
 └── internal/
     ├── toggl/
     │   ├── service.go      # Service interface: the seam between UI and data
-    │   ├── types.go        # TimeEntry, Project, Workspace, Me
+    │   ├── types.go        # TimeEntry, Project, Workspace, Me, Quota
     │   ├── client.go       # real HTTP client (Phase 2) — net/http only
     │   └── mock.go         # in-memory fake with seeded data (Phase 1 prototype)
     ├── config/             # config.json (workspace id) + keychain token storage
@@ -42,6 +42,7 @@ type Service interface {
     Log(ctx context.Context, req LogRequest) (TimeEntry, error) // a finished entry; leaves the timer running
     Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
     Delete(ctx context.Context, entryID int64) error
+    Quota() (Quota, bool) // latest request-budget reading from response headers; 0 requests
 }
 ```
 
@@ -106,7 +107,8 @@ either shape works.
   gets `403` with the body `Incorrect username and/or password`. Failed logins did
   not reduce the quota.
 - **Quota headers:** every response carries `X-Toggl-Quota-Remaining` and
-  `X-Toggl-Quota-Resets-In` (seconds).
+  `X-Toggl-Quota-Resets-In` (seconds). The client reads them (see "Quota
+  indicator" below).
 - **Projects are paged:** `GET /workspaces/{wid}/projects` returns a bare array with
   `X-Page: 1` and `X-Page-Size: 151`. A workspace with 151 or more projects needs
   further pages; the client asks for them with `?page=2…`. Each project carries `active`, `color`, `is_private`, `client_id`,
@@ -161,6 +163,21 @@ Design consequences (these are architectural constraints, not optimizations):
 5. On HTTP 402: never retried automatically (retrying an exhausted hourly quota just
    burns more of it), surfaced prominently via the error notice (below).
 
+**Quota indicator** (change `quota-indicator`): `attempt` records both quota headers
+from every response that carries them, error responses included (a `402` too), as a
+`toggl.Quota{Remaining, ResetsAt}` with the reset made absolute (arrival + resets-in).
+It keeps the latest reading per bucket, keyed by the path's first segment (`me`,
+`workspaces`), since Toggl limits user and workspace endpoints separately, and
+`Service.Quota()` returns the bucket with the fewest left among those not yet reset.
+A response missing either header leaves the earlier reading alone. A mutex guards
+the readings: requests run on the UI's command goroutines. Cost: **0 requests**; it
+only reads responses the app already gets. The UI takes the reading when an API
+reply arrives (never while rendering), shows it in the status line, and drops it
+once `ResetsAt` passes. A `402` without the headers isn't taken as "0 left": Toggl
+also answers `402` for features the plan lacks. The mock simulates a sliding hour:
+30 less its calls in the last hour, resetting when the oldest is an hour old, and it
+never refuses a call.
+
 **Retry policy** (`client.go`): transient failures — network errors, 5xx, 408, 429 —
 retry with exponential backoff (500ms → 1s → 2s), hard-capped at 3 total attempts so
 retries can never run indefinitely. Deterministic failures (400s, 402 rate limits,
@@ -175,7 +192,8 @@ rejected"; the main app reports a 403 as a refused request, not a bad token.
 popup in the top-right corner (composited over the panels via `theme.Overlay`,
 ANSI-aware splicing) in addition to the status-bar line, so errors can't be missed or
 silently overwritten by the next status change. Rate-limit errors get a message
-explaining the Free-plan quota. Dismissed with `esc`, cleared by the next successful
+explaining the Free-plan quota, and when the quota resets if a current reading is
+known ("The quota resets in 41m."). Dismissed with `esc`, cleared by the next successful
 API call, or auto-expires after 10s.
 
 Typical day budget: 2 startup requests + ~10–20 start/stop/edit actions ≈ well under
