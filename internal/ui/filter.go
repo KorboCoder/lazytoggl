@@ -14,8 +14,10 @@ import (
 )
 
 // filterEntries keeps the entries for which every whitespace-separated term
-// of query is in the description or the project's name, ignoring case. A
-// blank query keeps them all.
+// of query is in the description, the project's name, or a tag name,
+// ignoring case. A term starting with "#" matches a tag holding the rest, or
+// the term itself, "#" included, in the description or project name (so
+// "#123" still finds "Fix #123"). A blank query keeps them all.
 func filterEntries(entries []toggl.TimeEntry, query string, projects map[int64]toggl.Project) []toggl.TimeEntry {
 	terms := strings.Fields(strings.ToLower(query))
 	if len(terms) == 0 {
@@ -23,25 +25,37 @@ func filterEntries(entries []toggl.TimeEntry, query string, projects map[int64]t
 	}
 	var out []toggl.TimeEntry
 	for _, e := range entries {
-		desc := strings.ToLower(e.Description)
-		var proj string
+		text := []string{strings.ToLower(e.Description)}
 		if e.ProjectID != 0 {
-			proj = strings.ToLower(projects[e.ProjectID].Name)
+			text = append(text, strings.ToLower(projects[e.ProjectID].Name))
 		}
-		if matchesAll(terms, desc, proj) {
+		tags := make([]string, len(e.Tags))
+		for i, t := range e.Tags {
+			tags[i] = strings.ToLower(t)
+		}
+		if matchesAll(terms, text, tags) {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-func matchesAll(terms []string, desc, proj string) bool {
+func matchesAll(terms, text, tags []string) bool {
 	for _, t := range terms {
-		if !strings.Contains(desc, t) && !strings.Contains(proj, t) {
+		if !containsAny(text, t) && !containsAny(tags, strings.TrimPrefix(t, "#")) {
 			return false
 		}
 	}
 	return true
+}
+
+func containsAny(fields []string, s string) bool {
+	for _, f := range fields {
+		if strings.Contains(f, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // newFilterInput is the / line. Its cursor doesn't blink, so it needs no

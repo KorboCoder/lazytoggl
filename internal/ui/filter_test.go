@@ -433,3 +433,46 @@ func TestFilterLineFitsAfterNarrowing(t *testing.T) {
 	}
 	wantView(t, d, "the title")
 }
+
+func TestFilterMatchesTags(t *testing.T) {
+	projects := map[int64]toggl.Project{101: {ID: 101, Name: "ACME"}}
+	entries := []toggl.TimeEntry{
+		{ID: 1, ProjectID: 101, Description: "Writing project plan", Tags: []string{"deep-work"}},
+		{ID: 2, Description: "Standup", Tags: []string{"Meeting"}},
+		{ID: 3, Description: "Fix #123 debugging", Tags: []string{"bug"}},
+		{ID: 4, Description: "Untagged"},
+	}
+	cases := []struct {
+		query string
+		want  []int64
+	}{
+		{"meeting", []int64{2}},   // a plain word matches tags too
+		{"deep acme", []int64{1}}, // a tag and a project
+		{"bug", []int64{3}},       // the tag, and "debugging"
+		{"#bug", []int64{3}},      // tags only
+		{"#meet", []int64{2}},     // a tag holding the rest, ignoring case
+		{"#ging", nil},            // not the description's "debugging"
+		{"#123", []int64{3}},      // the literal text in the description
+		{"#", []int64{1, 2, 3}},   // any tagged entry (and the literal #)
+		{"#deep-work plan", []int64{1}},
+	}
+	for _, c := range cases {
+		var got []int64
+		for _, e := range filterEntries(entries, c.query, projects) {
+			got = append(got, e.ID)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("filterEntries(%q) = %v, want %v", c.query, got, c.want)
+		}
+	}
+}
+
+func TestFilterByTagInTheList(t *testing.T) {
+	d := newDriver(t)
+	d.key("/")
+	d.typeText("#meet")
+	view := ansi.Strip(d.m.View())
+	if !strings.Contains(view, "Entries · /#meet (1)") || !strings.Contains(view, "Standup #meeting") {
+		t.Fatalf("filter #meet should list only Standup:\n%s", view)
+	}
+}
