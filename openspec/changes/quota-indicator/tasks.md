@@ -11,14 +11,14 @@ the driver in `internal/ui/driver_test.go`, with the app clock at `fixedNow`.
 
 ## 2. Status line
 
-- [ ] 2.1 The app reads the reading on API replies and shows it right-aligned: `TestQuotaHiddenBeforeReading`, `TestQuotaShownAfterReply`, `TestQuotaResetShownWhenLow` (11 vs 10) in `internal/ui/quota_test.go`
-- [ ] 2.2 Colours: muted, amber at ≤ 10, red at ≤ 3: `TestQuotaColours` with an ANSI colour profile
-- [ ] 2.3 The countdown and expiry: `TestQuotaCountsDownAndExpires`
-- [ ] 2.4 The quota gives way to the undo hint: `TestQuotaDroppedForUndoHint` (60 columns) and `TestQuotaBesideUndoHint` (120 columns)
+- [x] 2.1 The app reads the reading on API replies and shows it right-aligned: `TestQuotaHiddenBeforeReading`, `TestQuotaShownAfterReply`, `TestQuotaResetShownWhenLow` (11 vs 10) in `internal/ui/quota_test.go`
+- [x] 2.2 Colours: muted, amber at ≤ 10, red at ≤ 3: `TestQuotaColours` with an ANSI colour profile
+- [x] 2.3 The countdown and expiry: `TestQuotaCountsDownAndExpires`
+- [x] 2.4 The quota gives way to the undo hint: `TestQuotaDroppedForUndoHint` (60 columns) and `TestQuotaBesideUndoHint` (120 columns)
 
 ## 3. Rate-limit notice
 
-- [ ] 3.1 `TestRateLimitNoticeSaysReset` and `TestRateLimitNoticeWithoutReading`
+- [x] 3.1 `TestRateLimitNoticeSaysReset` and `TestRateLimitNoticeWithoutReading`
 
 ## 4. Docs and verification
 

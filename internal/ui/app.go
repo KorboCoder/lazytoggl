@@ -74,6 +74,11 @@ type Model struct {
 	// response, or when noticeExpiry passes.
 	notice       string
 	noticeExpiry time.Time
+
+	// quota is the service's request-budget reading as of the last API
+	// reply; hasQuota is false until a reply brought one. See liveQuota.
+	quota    toggl.Quota
+	hasQuota bool
 }
 
 // noticeTTL is how long the API-error popup stays up if not dismissed.
@@ -152,6 +157,9 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if isAPIReply(msg) {
+		m.quota, m.hasQuota = m.svc.Quota()
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -282,6 +290,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case errors.Is(msg.err, toggl.ErrRateLimited):
 			text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. Wait a bit before retrying."
+			if q, ok := m.liveQuota(); ok {
+				text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. The quota resets in " +
+					untilText(q.ResetsAt.Sub(m.now)) + "."
+			}
 		case errors.Is(msg.err, toggl.ErrForbidden) && errors.As(msg.err, &create):
 			text = "Toggl refused to create the project — this workspace may only let admins create projects. Nothing was saved."
 		case errors.Is(msg.err, toggl.ErrForbidden):
@@ -567,6 +579,13 @@ func (m Model) View() string {
 			statusLine += theme.MutedStyle.Render(" · " + hint)
 		}
 	}
+	// The quota goes right-aligned, but only beside the whole status and
+	// hint: on a narrow line it's dropped before either is shortened.
+	if q := m.quotaView(); q != "" {
+		if gap := m.width - 1 - lipgloss.Width(statusLine) - lipgloss.Width(q); gap >= 2 {
+			statusLine += strings.Repeat(" ", gap) + q
+		}
+	}
 	helpView := m.help.View(m.keys)
 	bottomH := lipgloss.Height(statusLine) + lipgloss.Height(helpView)
 
@@ -614,6 +633,56 @@ func (m Model) noticeView() string {
 }
 
 // Helpers.
+
+// isAPIReply reports whether msg answers a service call, after which the
+// service may hold a new quota reading.
+func isAPIReply(msg tea.Msg) bool {
+	switch msg.(type) {
+	case dataLoadedMsg, entryStartedMsg, entryStoppedMsg, entryPausedMsg, entryUpdatedMsg,
+		entryLoggedMsg, projectCreatedMsg, entryDeletedMsg, deleteFailedMsg, errMsg:
+		return true
+	}
+	return false
+}
+
+// liveQuota is the quota reading while it's current. Past its reset time
+// the number is stale, so it's dropped until the next reply brings one.
+func (m Model) liveQuota() (toggl.Quota, bool) {
+	return m.quota, m.hasQuota && m.now.Before(m.quota.ResetsAt)
+}
+
+const (
+	quotaLow      = 10 // and below: the reset time shows, in amber
+	quotaCritical = 3  // and below: red
+)
+
+// quotaView is the status line's quota, coloured by how much is left; ""
+// without a current reading.
+func (m Model) quotaView() string {
+	q, ok := m.liveQuota()
+	if !ok {
+		return ""
+	}
+	text := fmt.Sprintf("%d req left", q.Remaining)
+	style := theme.MutedStyle
+	if q.Remaining <= quotaLow {
+		text += " · resets " + untilText(q.ResetsAt.Sub(m.now))
+		style = lipgloss.NewStyle().Foreground(theme.Amber)
+	}
+	if q.Remaining <= quotaCritical {
+		style = theme.ErrStyle
+	}
+	return style.Render(text)
+}
+
+// untilText is a countdown in whole minutes rounded up, or in seconds for
+// the last minute.
+func untilText(d time.Duration) string {
+	if secs := int((d + time.Second - 1) / time.Second); secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	return fmt.Sprintf("%dm", int((d+time.Minute-1)/time.Minute))
+}
 
 func (m *Model) setStatus(s string, isErr bool) {
 	m.status = s
