@@ -354,6 +354,17 @@ func clockRange(e toggl.TimeEntry) string {
 	return r
 }
 
+// withTags appends tags, muted, to a description already cut to w cells,
+// in whatever room it leaves: the description is never cut for them. It
+// returns the plain and the styled text.
+func withTags(desc, styled string, tags []string, w int) (string, string) {
+	t := theme.Tags(tags, w-lipgloss.Width(desc)-1)
+	if t == "" {
+		return desc, styled
+	}
+	return desc + " " + t, styled + " " + theme.MutedStyle.Render(t)
+}
+
 // cell pads styled to w cells; s is its unstyled text, which decides the width.
 func cell(s, styled string, w int) string {
 	return styled + theme.Pad(w-lipgloss.Width(s))
@@ -381,7 +392,8 @@ func (c columns) render(r Row, selected bool, projects map[int64]toggl.Project, 
 		desc = "(no description)"
 	}
 	desc = theme.Truncate(desc, c.desc)
-	line := cursor + run + cell(desc, text.Render(desc), c.desc)
+	plain, styled := withTags(desc, text.Render(desc), e.Tags, c.desc)
+	line := cursor + run + cell(plain, styled, c.desc)
 
 	if c.proj > 0 {
 		name, color := projectLabel(e.ProjectID, projects)

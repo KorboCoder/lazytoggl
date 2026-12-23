@@ -52,7 +52,9 @@ func renderTimerLine(e toggl.TimeEntry, icon string, accent lipgloss.Style, proj
 	if desc == "" {
 		desc = "(no description)"
 	}
-	desc = theme.Truncate(desc, room-lipgloss.Width(right))
+	descW := room - lipgloss.Width(right)
+	desc = theme.Truncate(desc, descW)
+	desc, styledDesc := withTags(desc, desc, e.Tags, descW)
 
 	projStyle := theme.MutedStyle
 	if projColor != "" {
@@ -63,7 +65,7 @@ func renderTimerLine(e toggl.TimeEntry, icon string, accent lipgloss.Style, proj
 		styledRight += theme.MutedStyle.Render(since) + gap
 	}
 	styledRight += accent.Render(clock)
-	return accent.Render(icon) + desc + theme.Pad(iw-lipgloss.Width(icon+desc+right)) + styledRight
+	return accent.Render(icon) + styledDesc + theme.Pad(iw-lipgloss.Width(icon+desc+right)) + styledRight
 }
 
 // projectLabel returns the display name and color for a project ID; "—" with

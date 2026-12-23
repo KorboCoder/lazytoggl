@@ -117,3 +117,17 @@ func TestTimerTruncatesLongProject(t *testing.T) {
 		}
 	}
 }
+
+func TestTimerShowsTags(t *testing.T) {
+	running := &toggl.TimeEntry{ID: 1, ProjectID: 101, Description: "Deep work", Start: at(14, 11, 50), Duration: -1,
+		Tags: []string{"deep-work", "focus"}}
+	if line := timerLine(t, running, nil, 80); !strings.Contains(line, "Deep work #deep-work #focus") || !strings.Contains(line, "since 11:50") {
+		t.Fatalf("timer = %q, want the tags after the description and since kept", line)
+	}
+	for width := 30; width <= 80; width++ {
+		line := timerLine(t, running, nil, width)
+		if !strings.Contains(line, "00:10:00") {
+			t.Fatalf("width %d: timer = %q lost its clock", width, line)
+		}
+	}
+}

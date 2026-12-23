@@ -28,8 +28,8 @@ var fixedNow = time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
 // Delete only need the ID to resolve; Stop is different — it takes just an
 // ID and hands back whatever the mock has stored for it, so entry 1's
 // description/project below must match toggl.NewMock()'s own seed for ID 1
-// ("Writing project plan", ACME), or a pause/stop round-trip would silently
-// overwrite the fixture's description with the mock's.
+// ("Writing project plan", ACME, deep-work), or a pause/stop round-trip would
+// silently overwrite the fixture's description with the mock's.
 //
 // Row layout: 0 "Today" header · 1 running ID1 · 2 finished ID2 ·
 // 3 "Yesterday" header · 4 finished ID3. After load the cursor clamps off
@@ -37,11 +37,13 @@ var fixedNow = time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
 func fixtureEntries() []toggl.TimeEntry {
 	return []toggl.TimeEntry{
 		{ID: 1, WorkspaceID: 1, ProjectID: 101, Description: "Writing project plan",
-			Start: fixedNow.Add(-10 * time.Minute), Duration: -1},
+			Start: fixedNow.Add(-10 * time.Minute), Duration: -1, Tags: []string{"deep-work"}},
 		{ID: 2, WorkspaceID: 1, Description: "Standup",
-			Start: fixedNow.Add(-2 * time.Hour), Stop: fixedNow.Add(-105 * time.Minute), Duration: 15 * 60},
+			Start: fixedNow.Add(-2 * time.Hour), Stop: fixedNow.Add(-105 * time.Minute), Duration: 15 * 60,
+			Tags: []string{"meeting"}},
 		{ID: 3, WorkspaceID: 1, ProjectID: 102, Description: "Yesterday task",
-			Start: fixedNow.AddDate(0, 0, -1), Stop: fixedNow.AddDate(0, 0, -1).Add(time.Hour), Duration: 3600},
+			Start: fixedNow.AddDate(0, 0, -1), Stop: fixedNow.AddDate(0, 0, -1).Add(time.Hour), Duration: 3600,
+			Tags: []string{"bug", "deep-work"}},
 	}
 }
 

@@ -110,6 +110,25 @@ func Truncate(s string, w int) string {
 	return ansi.Truncate(s, w, "…")
 }
 
+// Tags lays out tag names as "#a #b" in at most w cells: as many whole tags
+// as fit, then "+N" for the N left out. When not even the first fits with
+// its count, the first is cut with an ellipsis; below 2 cells, nothing.
+func Tags(tags []string, w int) string {
+	if len(tags) == 0 || w < 2 {
+		return ""
+	}
+	for k := len(tags); k > 0; k-- {
+		s := "#" + strings.Join(tags[:k], " #")
+		if k < len(tags) {
+			s += fmt.Sprintf(" +%d", len(tags)-k)
+		}
+		if lipgloss.Width(s) <= w {
+			return s
+		}
+	}
+	return Truncate("#"+tags[0], w)
+}
+
 // Pad returns n spaces (never negative).
 func Pad(n int) string {
 	if n <= 0 {

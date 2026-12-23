@@ -59,3 +59,25 @@ func TestTruncate(t *testing.T) {
 		}
 	}
 }
+
+func TestTags(t *testing.T) {
+	cases := []struct {
+		tags []string
+		w    int
+		want string
+	}{
+		{nil, 20, ""},
+		{[]string{"bug", "deep-work"}, 20, "#bug #deep-work"},
+		{[]string{"bug", "deep-work"}, 15, "#bug #deep-work"},
+		{[]string{"bug", "deep-work"}, 14, "#bug +1"},
+		{[]string{"bug", "deep-work", "meeting"}, 16, "#bug +2"},
+		{[]string{"deep-work", "x"}, 6, "#deep…"},
+		{[]string{"bug"}, 2, "#…"},
+		{[]string{"bug"}, 1, ""},
+	}
+	for _, c := range cases {
+		if got := Tags(c.tags, c.w); got != c.want {
+			t.Errorf("Tags(%q, %d) = %q, want %q", c.tags, c.w, got, c.want)
+		}
+	}
+}

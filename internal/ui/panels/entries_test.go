@@ -485,3 +485,37 @@ func TestEntriesRowAt(t *testing.T) {
 		t.Error("RowAt below the last row returned a row")
 	}
 }
+
+func tagged(e toggl.TimeEntry, tags ...string) toggl.TimeEntry {
+	e.Tags = tags
+	return e
+}
+
+// Tags follow the description inside its column, so no column moves.
+func TestRowShowsTags(t *testing.T) {
+	entries := viewEntries()
+	entries[1] = tagged(entries[1], "meeting")
+	lines := renderList(t, entries, 100)
+	standup, deploy := lineWith(t, lines, "Standup"), lineWith(t, lines, "Late deploy")
+	if !strings.Contains(standup, "Standup #meeting") {
+		t.Fatalf("row = %q, want Standup #meeting", standup)
+	}
+	if col(standup, "Internal") != col(deploy, "ACME") {
+		t.Fatalf("tags moved the project column:\n%s\n%s", standup, deploy)
+	}
+}
+
+func TestRowTagsGiveWayToDescription(t *testing.T) {
+	// At 40 columns the description column is minDescW (22) wide.
+	entries := []toggl.TimeEntry{
+		tagged(toggl.TimeEntry{ID: 1, Description: "Fix tests", Start: at(14, 9, 0), Stop: at(14, 10, 0), Duration: 3600}, "bug", "deep-work"),
+		tagged(toggl.TimeEntry{ID: 2, Description: "A description that fills the column", Start: at(14, 8, 0), Stop: at(14, 9, 0), Duration: 3600}, "bug"),
+	}
+	lines := renderList(t, entries, 40)
+	if line := lineWith(t, lines, "Fix tests"); !strings.Contains(line, "Fix tests #bug +1") {
+		t.Fatalf("row = %q, want Fix tests #bug +1", line)
+	}
+	if line := lineWith(t, lines, "A description"); strings.Contains(line, "#") {
+		t.Fatalf("row = %q, want the description and no tags", line)
+	}
+}
