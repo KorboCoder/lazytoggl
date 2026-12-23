@@ -6,8 +6,8 @@ the driver in `internal/ui/driver_test.go`, with the app clock at `fixedNow`.
 
 ## 1. Client and service
 
-- [ ] 1.1 `toggl.Quota` and `Service.Quota() (Quota, bool)`; the client records both headers from every response, per bucket, and reports the tighter current reading under a mutex. Add to `client_test.go`: `TestQuotaFromHeaders`, `TestQuotaTighterBucket`, `TestQuotaResetBucketIgnored`, `TestQuotaMissingHeaders` (none, one, unparsable; a later bare response keeps the reading), `TestQuotaFrom402`, and `TestQuotaConcurrentReads` (run under `-race`)
-- [ ] 1.2 The mock simulates the hour: `TestMockQuotaCountsCalls` and `TestMockQuotaDropsOldCalls` in `mock_test.go`
+- [x] 1.1 `toggl.Quota` and `Service.Quota() (Quota, bool)`; the client records both headers from every response, per bucket, and reports the tighter current reading under a mutex. Add to `client_test.go`: `TestQuotaFromHeaders`, `TestQuotaTighterBucket`, `TestQuotaResetBucketIgnored`, `TestQuotaMissingHeaders` (none, one, unparsable; a later bare response keeps the reading), `TestQuotaFrom402`, and `TestQuotaConcurrentReads` (run under `-race`)
+- [x] 1.2 The mock simulates the hour: `TestMockQuotaCountsCalls` and `TestMockQuotaDropsOldCalls` in `mock_test.go`
 
 ## 2. Status line
 

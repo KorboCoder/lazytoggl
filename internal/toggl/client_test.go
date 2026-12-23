@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -642,5 +644,170 @@ func TestLogOmitsProjectWhenNone(t *testing.T) {
 	}
 	if _, has := body["project_id"]; has {
 		t.Fatalf("project_id sent for an entry with no project: %v", body)
+	}
+}
+
+// quotaHeaders sets Toggl's quota headers on a response.
+func quotaHeaders(w http.ResponseWriter, remaining, resetsIn string) {
+	w.Header().Set("X-Toggl-Quota-Remaining", remaining)
+	w.Header().Set("X-Toggl-Quota-Resets-In", resetsIn)
+}
+
+// wantQuota checks the client's reading: remaining left, resetting resetsIn
+// after a response that arrived between from and to.
+func wantQuota(t *testing.T, c *Client, remaining int, resetsIn time.Duration, from, to time.Time) {
+	t.Helper()
+	q, ok := c.Quota()
+	if !ok {
+		t.Fatalf("Quota() reported no reading, want %d left", remaining)
+	}
+	if q.Remaining != remaining {
+		t.Fatalf("Quota().Remaining = %d, want %d", q.Remaining, remaining)
+	}
+	if q.ResetsAt.Before(from.Add(resetsIn)) || q.ResetsAt.After(to.Add(resetsIn)) {
+		t.Fatalf("Quota().ResetsAt = %v, want %v after the response (between %v and %v)",
+			q.ResetsAt, resetsIn, from.Add(resetsIn), to.Add(resetsIn))
+	}
+}
+
+func TestQuotaFromHeaders(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "27", "2460")
+		writeJSON(w, 200, []any{})
+	})
+	if _, ok := c.Quota(); ok {
+		t.Fatal("Quota() reported a reading before any response")
+	}
+	from := time.Now()
+	if _, err := c.RecentEntries(context.Background()); err != nil {
+		t.Fatalf("RecentEntries: %v", err)
+	}
+	wantQuota(t, c, 27, 41*time.Minute, from, time.Now())
+}
+
+// Toggl limits /me… and /workspaces/… separately: the reading is the
+// tighter of the two, whichever was answered last.
+func TestQuotaTighterBucket(t *testing.T) {
+	user, workspace := "20", "12"
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/me") {
+			quotaHeaders(w, user, "1800")
+			writeJSON(w, 200, []any{})
+			return
+		}
+		quotaHeaders(w, workspace, "600")
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	from := time.Now()
+	c.Projects(ctx)
+	c.RecentEntries(ctx) // the user bucket answers last, with more left
+	wantQuota(t, c, 12, 10*time.Minute, from, time.Now())
+
+	user = "5"
+	from = time.Now()
+	c.RecentEntries(ctx)
+	wantQuota(t, c, 5, 30*time.Minute, from, time.Now())
+}
+
+// A bucket past its reset time no longer limits anything.
+func TestQuotaResetBucketIgnored(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/me") {
+			quotaHeaders(w, "2", "0") // resets as it arrives
+			writeJSON(w, 200, []any{})
+			return
+		}
+		quotaHeaders(w, "20", "600")
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	c.RecentEntries(ctx)
+	if _, ok := c.Quota(); ok {
+		t.Fatal("Quota() reported a reading that has already reset")
+	}
+	from := time.Now()
+	c.Projects(ctx)
+	wantQuota(t, c, 20, 10*time.Minute, from, time.Now())
+}
+
+func TestQuotaMissingHeaders(t *testing.T) {
+	for name, set := range map[string]func(http.Header){
+		"none":           func(http.Header) {},
+		"remaining only": func(h http.Header) { h.Set("X-Toggl-Quota-Remaining", "27") },
+		"resets only":    func(h http.Header) { h.Set("X-Toggl-Quota-Resets-In", "60") },
+		"unparsable remaining": func(h http.Header) {
+			h.Set("X-Toggl-Quota-Remaining", "lots")
+			h.Set("X-Toggl-Quota-Resets-In", "60")
+		},
+		"unparsable resets": func(h http.Header) {
+			h.Set("X-Toggl-Quota-Remaining", "27")
+			h.Set("X-Toggl-Quota-Resets-In", "soon")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				set(w.Header())
+				writeJSON(w, 200, []any{})
+			})
+			c.RecentEntries(context.Background())
+			if q, ok := c.Quota(); ok {
+				t.Fatalf("Quota() = %+v from incomplete headers, want no reading", q)
+			}
+		})
+	}
+}
+
+// A response without the headers leaves the earlier reading in place.
+func TestQuotaKeptWhenHeadersMissing(t *testing.T) {
+	withHeaders := true
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if withHeaders {
+			quotaHeaders(w, "27", "2460")
+		}
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	from := time.Now()
+	c.RecentEntries(ctx)
+	to := time.Now()
+	withHeaders = false
+	c.RecentEntries(ctx)
+	wantQuota(t, c, 27, 41*time.Minute, from, to)
+}
+
+func TestQuotaFrom402(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "0", "600")
+		w.WriteHeader(http.StatusPaymentRequired)
+	})
+	from := time.Now()
+	_, err := c.Start(context.Background(), StartRequest{Description: "x"})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v, want ErrRateLimited", err)
+	}
+	wantQuota(t, c, 0, 10*time.Minute, from, time.Now())
+}
+
+// Requests run on the UI's command goroutines while it reads the quota;
+// -race catches unguarded access. (newTestClient's request log isn't safe
+// for concurrent requests, so this uses a bare server.)
+func TestQuotaConcurrentReads(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "27", "2460")
+		writeJSON(w, 200, []any{})
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient("test-token")
+	c.baseURL = srv.URL
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); c.RecentEntries(context.Background()) }()
+		go func() { defer wg.Done(); c.Quota() }()
+	}
+	wg.Wait()
+	if q, ok := c.Quota(); !ok || q.Remaining != 27 {
+		t.Fatalf("Quota() = %+v, %v; want 27 left", q, ok)
 	}
 }

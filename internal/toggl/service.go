@@ -55,4 +55,8 @@ type Service interface {
 	Log(ctx context.Context, req LogRequest) (TimeEntry, error)
 	Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
 	Delete(ctx context.Context, entryID int64) error
+	// Quota is the latest reading of the request budget, taken from
+	// responses already made; false until one carried it. It costs no
+	// request.
+	Quota() (Quota, bool)
 }

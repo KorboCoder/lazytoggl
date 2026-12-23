@@ -23,7 +23,13 @@ type Mock struct {
 	projects []Project
 	nextID   int64
 	calls    map[string]int
+	// requests are when each call was made, for the simulated quota.
+	requests []time.Time
+	now      func() time.Time
 }
+
+// freePlanQuota is the Free plan's hourly request budget the mock simulates.
+const freePlanQuota = 30
 
 // Calls reports how many times the named method ("RecentEntries",
 // "Projects", …) has been invoked — lets tests assert the app's request
@@ -41,6 +47,34 @@ func (m *Mock) countCall(method string) {
 		m.calls = map[string]int{}
 	}
 	m.calls[method]++
+	m.requests = append(m.inLastHourLocked(), m.now())
+}
+
+// inLastHourLocked is the calls made in the hour up to now, oldest first.
+func (m *Mock) inLastHourLocked() []time.Time {
+	since := m.now().Add(-time.Hour)
+	for i, t := range m.requests {
+		if t.After(since) {
+			return m.requests[i:]
+		}
+	}
+	return nil
+}
+
+// Quota simulates the Free plan's sliding hour: 30 requests less the calls
+// made in the last hour, resetting when the oldest of them is an hour old.
+// It never refuses a call, so -mock can't lock the UI out.
+func (m *Mock) Quota() (Quota, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	recent := m.inLastHourLocked()
+	if len(recent) == 0 {
+		return Quota{}, false
+	}
+	return Quota{
+		Remaining: max(freePlanQuota-len(recent), 0),
+		ResetsAt:  recent[0].Add(time.Hour),
+	}, true
 }
 
 func NewMock() *Mock {
@@ -76,6 +110,7 @@ func NewMock() *Mock {
 			fin(8, 101, "Sprint planning", at(2, 15, 0), 55*time.Minute),
 		},
 		nextID: 1000,
+		now:    time.Now,
 	}
 }
 
