@@ -42,8 +42,9 @@ func TestBurstOfKeysActsAsEachKey(t *testing.T) {
 	}
 }
 
-// Without bracketed paste a pasted line arrives as one msg too. Unless it
-// is one key repeated or only navigation keys, it is text: no key acts.
+// Without bracketed paste, pasted words arrive as multi-rune msgs too.
+// Unless one is a key repeated or only navigation keys, it is text: no key
+// acts. (Bubble Tea sends a space as its own key, so that still acts.)
 func TestBurstOfTextIsNotKeys(t *testing.T) {
 	for _, text := range []string{"do the thing", "quit or refresh"} {
 		d := newDriver(t)
