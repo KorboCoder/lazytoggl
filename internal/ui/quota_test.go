@@ -200,3 +200,16 @@ func TestRateLimitNoticeWithoutReading(t *testing.T) {
 		t.Fatalf("notice = %q with a stale reading, want \"Wait a bit before retrying.\"", text)
 	}
 }
+
+// The reading is the tightest bucket; when its reset passes, another bucket
+// can still limit, so the app reads the service again (no request) instead
+// of dropping the quota until the next reply.
+func TestQuotaRereadWhenReadingExpires(t *testing.T) {
+	d, s := newQuotaDriver(t, 100)
+	setQuota(d, s, 2, 10*time.Minute)
+	s.q = toggl.Quota{Remaining: 8, ResetsAt: fixedNow.Add(50 * time.Minute)} // the workspaces bucket
+	tickAt(d, 10*60)
+	if line := statusLine(d); !strings.HasSuffix(line, "8 req left · resets 40m") {
+		t.Fatalf("status line = %q after the tightest bucket reset, want \"8 req left · resets 40m\"", line)
+	}
+}

@@ -43,7 +43,7 @@ In `-mock` mode the service SHALL report 30 minus its calls within the last hour
 - **THEN** the reading is 28 left
 
 ### Requirement: Quota in the status line
-The status line SHALL show the latest reading right-aligned as `<n> req left`, muted. At 10 or fewer it SHALL add ` · resets <t>` (whole minutes rounded up, or seconds in the last minute), in amber; at 3 or fewer, in red. It SHALL show nothing before the first reading, and nothing once the reading's reset time has passed, until the next API reply brings a new reading. The app SHALL take the reading when an API reply arrives, never while rendering.
+The status line SHALL show the latest reading right-aligned as `<n> req left`, muted. At 10 or fewer it SHALL add ` · resets <t>` (whole minutes rounded up, or seconds in the last minute), in amber; at 3 or fewer, in red. It SHALL show nothing before the first reading. Once the reading's reset time has passed, the app SHALL read the service again, with no request, and show the reading it reports, which another bucket may still limit, or nothing when no bucket's reading is current. The app SHALL take the reading when an API reply arrives or the shown reading's reset time passes, never while rendering.
 
 #### Scenario: Plenty left
 - **WHEN** the latest reading is 27 left
@@ -58,8 +58,12 @@ The status line SHALL show the latest reading right-aligned as `<n> req left`, m
 - **THEN** the status line shows `resets 1m`
 
 #### Scenario: After the reset
-- **WHEN** the reading's reset time passes
+- **WHEN** the reading's reset time passes and no other bucket's reading is current
 - **THEN** the status line shows no quota
+
+#### Scenario: Another bucket still limits
+- **WHEN** the reading is 2 left resetting in 10 minutes, the workspace bucket has 8 left resetting in 50 minutes, and 10 minutes pass
+- **THEN** the status line ends with `8 req left · resets 40m`, with no request made
 
 #### Scenario: Before any reading
 - **WHEN** no API reply has brought a reading

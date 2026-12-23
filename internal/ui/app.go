@@ -79,7 +79,8 @@ type Model struct {
 	noticeExpiry time.Time
 
 	// quota is the service's request-budget reading as of the last API
-	// reply; hasQuota is false until a reply brought one. See liveQuota.
+	// reply, or the tick that found it expired; hasQuota is false until a
+	// reply brought one. See liveQuota.
 	quota    toggl.Quota
 	hasQuota bool
 
@@ -193,6 +194,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tickMsg:
 		m.now = time.Time(msg)
+		// The reading was the tightest bucket; past its reset another may
+		// still limit, and the service knows it without a request.
+		if _, ok := m.liveQuota(); m.hasQuota && !ok {
+			m.quota, m.hasQuota = m.svc.Quota()
+		}
 		if m.notice != "" && m.now.After(m.noticeExpiry) {
 			m.notice = ""
 		}
@@ -789,7 +795,8 @@ func isAPIReply(msg tea.Msg) bool {
 }
 
 // liveQuota is the quota reading while it's current. Past its reset time
-// the number is stale, so it's dropped until the next reply brings one.
+// the number is stale, so it's dropped until a tick re-reads the service or
+// the next reply brings one.
 func (m Model) liveQuota() (toggl.Quota, bool) {
 	return m.quota, m.hasQuota && m.now.Before(m.quota.ResetsAt)
 }

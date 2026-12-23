@@ -70,8 +70,9 @@
   the notice says when the quota resets when it's known.
 - The status bar shows the budget left, right-aligned, from Toggl's quota headers (no
   extra request): `27 req left` muted; at 10 or fewer `4 req left · resets 41m` in
-  amber, at 3 or fewer red. Nothing before the first response, nothing once the reset
-  time passes. On a narrow terminal it is dropped before the status or the undo hint
+  amber, at 3 or fewer red. Nothing before the first response; once the shown reading
+  resets, the next-tightest bucket still counting down (`/me` or `/workspaces`), or
+  nothing. On a narrow terminal it is dropped before the status or the undo hint
   is shortened.
 - Adaptive styling for light and dark terminals.
 - The terminal window title shows the timer: `▶ 00:12 Writing project plan ·
