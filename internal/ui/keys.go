@@ -30,7 +30,7 @@ type keyMap struct {
 	Quit     key.Binding
 
 	// Filter (/) opens the list's filter line; ClearFilter (esc) is only
-	// for the help line, enabled while a filter is applied.
+	// for help, so it is disabled and never matches: esc is handled first.
 	Filter      key.Binding
 	ClearFilter key.Binding
 }
@@ -61,21 +61,5 @@ func defaultKeys() keyMap {
 
 		Filter:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 		ClearFilter: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter"), key.WithDisabled()),
-	}
-}
-
-func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Space, k.Create, k.Log, k.Enter, k.Edit, k.Delete, k.Help, k.Filter, k.ClearFilter}
-}
-
-func (k keyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{k.Up, k.Down, k.Tab},
-		{k.Top, k.Bottom, k.HalfDown, k.HalfUp, k.NextDay, k.PrevDay},
-		{k.Space, k.Create, k.Log, k.Enter},
-		{k.GapBelow, k.GapAbove},
-		{k.Edit, k.Delete, k.Undo, k.Refresh},
-		{k.Filter, k.ClearFilter},
-		{k.Help, k.Quit},
 	}
 }

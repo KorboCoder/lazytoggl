@@ -136,16 +136,11 @@ func (m *Model) clearFilter() {
 	m.clampCursor()
 }
 
-// filterHelp is the help line while the filter line is open.
-type filterHelp struct{ apply, clear, move key.Binding }
-
-func newFilterHelp() filterHelp {
-	return filterHelp{
-		apply: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
-		clear: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear")),
-		move:  key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑/↓", "move")),
+// filterHelpKeys is the help line while the filter line is open.
+func filterHelpKeys() []key.Binding {
+	return []key.Binding{
+		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
+		key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear")),
+		key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑/↓", "move")),
 	}
 }
-
-func (k filterHelp) ShortHelp() []key.Binding  { return []key.Binding{k.apply, k.clear, k.move} }
-func (k filterHelp) FullHelp() [][]key.Binding { return [][]key.Binding{k.ShortHelp()} }

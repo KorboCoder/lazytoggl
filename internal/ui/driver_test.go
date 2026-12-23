@@ -81,7 +81,9 @@ func (d *driver) press(msg tea.KeyMsg) {
 	// Text typed into a dialog input only yields cursor-blink tea.Ticks;
 	// executing those would sleep ~530ms per keystroke. Only dialog keys that
 	// can emit app messages (submit/close/confirm) are worth executing.
-	if hadDialog && d.m.dialog != nil {
+	// The help popup has no input, so its commands never blink.
+	_, help := d.m.dialog.(*dialogs.Help)
+	if hadDialog && d.m.dialog != nil && !help {
 		switch msg.String() {
 		case "enter", "esc", "y", "n", "d":
 		default:

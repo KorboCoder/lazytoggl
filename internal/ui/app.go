@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -33,7 +32,6 @@ const (
 type Model struct {
 	svc  toggl.Service
 	keys keyMap
-	help help.Model
 
 	entries  []toggl.TimeEntry
 	projects map[int64]toggl.Project
@@ -97,7 +95,6 @@ func New(svc toggl.Service) Model {
 	return Model{
 		svc:      svc,
 		keys:     defaultKeys(),
-		help:     help.New(),
 		projects: map[int64]toggl.Project{},
 		focus:    focusEntries,
 		filter:   newFilterInput(),
@@ -187,7 +184,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = msg.Width
+		if h, ok := m.dialog.(*dialogs.Help); ok {
+			h.Resize(msg.Width, msg.Height)
+		}
 		// The filter line scrolls within the panel: prompt and cursor aside.
 		m.filter.Width = theme.PanelInnerWidth(m.entriesWidth()) - lipgloss.Width(m.filter.Prompt) - 1
 		return m, nil
@@ -460,7 +459,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.quit()
 
 	case key.Matches(msg, m.keys.Help):
-		m.help.ShowAll = !m.help.ShowAll
+		m.dialog = dialogs.NewHelp(m.keys.helpSections(), m.width, m.height)
 		return m, nil
 
 	case key.Matches(msg, m.keys.Tab):
@@ -668,7 +667,7 @@ func (m Model) View() string {
 			statusLine += strings.Repeat(" ", gap) + q
 		}
 	}
-	helpView := m.helpView()
+	helpView := " " + m.helpLine(m.width-1)
 	entriesH := m.entriesHeight()
 
 	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
@@ -707,28 +706,13 @@ func (m Model) View() string {
 	return view
 }
 
-// helpView is the help line (or, with ? pressed, the full help).
-func (m Model) helpView() string {
-	if m.filtering {
-		return m.help.View(newFilterHelp())
-	}
-	keys := m.keys
-	if m.query() != "" {
-		keys.Filter.SetHelp("/", "edit filter")
-		keys.ClearFilter.SetEnabled(true)
-	}
-	return m.help.View(keys)
-}
-
 // timerH is the Timer panel's height; the Entries panel starts below it.
 const timerH = 3
 
 // entriesHeight is the Entries panel's height: what the Timer panel, the
 // status line, and the help line leave. View, paging, and the mouse all
 // measure the list with it.
-func (m Model) entriesHeight() int {
-	return max(m.height-timerH-1-lipgloss.Height(m.helpView()), 5)
-}
+func (m Model) entriesHeight() int { return max(m.height-timerH-2, 5) }
 
 // listRows is how many rows the Entries panel shows.
 func (m Model) listRows() int { return panels.ListRows(m.entriesHeight(), m.filtering) }

@@ -137,7 +137,7 @@ func TestFilterSwallowsGlobalKeys(t *testing.T) {
 	if run := d.m.runningEntry(); run == nil || run.ID != 1 {
 		t.Fatal("space paused the timer")
 	}
-	if d.m.help.ShowAll || d.m.focus != focusEntries || d.m.pending != nil {
+	if d.m.focus != focusEntries || d.m.pending != nil {
 		t.Fatal("a typed key reached the list")
 	}
 	for _, m := range []string{"Stop", "Start", "Delete", "RecentEntries"} {
@@ -384,7 +384,7 @@ func TestFilterHelpLine(t *testing.T) {
 	wantNoView(t, d, "c new entry")
 	d.typeText("stand")
 	d.key("enter")
-	wantView(t, d, "/ edit filter • esc clear filter")
+	wantView(t, d, "esc clear filter • / edit filter")
 }
 
 func TestSummaryFollowsFilter(t *testing.T) {
