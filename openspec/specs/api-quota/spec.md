@@ -1,6 +1,12 @@
-# Spec Delta
+# api-quota Specification
 
-## ADDED Requirements
+## Purpose
+
+Defines how lazytoggl reads Toggl's request quota from the headers of responses it
+already gets, at no request cost, and shows it: the budget left in the status line,
+and when an exhausted quota resets in the rate-limit notice.
+
+## Requirements
 
 ### Requirement: Reading the quota from responses
 The client SHALL record `X-Toggl-Quota-Remaining` and `X-Toggl-Quota-Resets-In` from every response that carries both, error responses included, as a reading of the requests left and the absolute time the quota resets. It SHALL keep the latest reading per bucket (user endpoints under `/me`, workspace endpoints under `/workspaces`) and report the reading with the fewest requests left among those whose reset time hasn't passed. Before any response carried the headers, there SHALL be no reading. Reading the quota SHALL cost no request.
@@ -45,7 +51,7 @@ The status line SHALL show the latest reading right-aligned as `<n> req left`, m
 
 #### Scenario: Running low
 - **WHEN** the latest reading is 4 left, resetting in 41 minutes
-- **THEN** the status line ends with `4 req left · resets 41m`, in red
+- **THEN** the status line ends with `4 req left · resets 41m`, in amber
 
 #### Scenario: The countdown
 - **WHEN** the reading resets in 41 minutes and 40 minutes pass
