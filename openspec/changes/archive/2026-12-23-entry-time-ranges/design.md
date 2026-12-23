@@ -29,7 +29,7 @@ Requirements: `specs/entries-list/spec.md`. Motivation: `proposal.md`.
 
 ```go
 type columns struct {
-	desc, proj, rng int // display widths; proj and rng are 0 when dropped
+	inner, desc, proj, rng int // display widths; proj and rng are 0 when dropped
 }
 
 func layoutColumns(iw int, overnight bool) columns
