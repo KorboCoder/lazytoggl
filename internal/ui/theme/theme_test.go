@@ -50,6 +50,8 @@ func TestTruncate(t *testing.T) {
 		{"hello", 1, "…"},
 		{"hello", 0, ""},
 		{"héllo wörld", 6, "héllo…"}, // rune-aware, not byte-aware
+		{"日本語のメモ", 5, "日本…"},         // display width: each CJK rune is 2 cells
+		{"日本語", 6, "日本語"},
 	}
 	for _, c := range cases {
 		if got := Truncate(c.s, c.w); got != c.want {

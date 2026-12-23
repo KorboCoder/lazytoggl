@@ -101,19 +101,13 @@ func FormatTotal(d time.Duration) string {
 	return fmt.Sprintf("%dh %02dm", h, m)
 }
 
-// Truncate limits s to w runes, ending with an ellipsis when cut.
+// Truncate limits s to w cells of display width, ending with an ellipsis
+// when cut.
 func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	r := []rune(s)
-	if len(r) <= w {
-		return s
-	}
-	if w == 1 {
-		return "…"
-	}
-	return string(r[:w-1]) + "…"
+	return ansi.Truncate(s, w, "…")
 }
 
 // Pad returns n spaces (never negative).
