@@ -37,6 +37,15 @@
    state from the API response, so normal usage costs 1 request per action plus 1 fetch
    at startup. This is a hard requirement from the Free-plan rate limit
    (see [ARCHITECTURE.md](ARCHITECTURE.md#rate-limits)).
+11. **Summary panel** — on terminals of 105 columns or more, a 36-column panel beside
+   the entries list shows where the time went for the day of the selected entry
+   (today when the list is empty): time per project, largest first, with bars in the
+   project colors, then that day's week (Mon–Sun) day by day, with the selected day
+   marked `▸` and today labelled. Days before the 8-day list window show a muted `·`
+   and a footnote says the week total is partial; days after today are blank. It is
+   computed from the loaded entries (zero requests), ticks with the running entry, and
+   never takes focus. The threshold keeps every list column beside it; narrower
+   terminals don't show it.
 
 ## Non-functional requirements
 
@@ -163,6 +172,23 @@ that it drops off on the next refresh.
 space pause/resume • c new entry • m log • enter resume/stop • e edit • d delete
 ```
 
+At 110 columns the Summary panel sits beside the list (cursor on yesterday's entry):
+
+```
+╭─ Entries ──────────────────────────────────────────────────────────────╮╭─ Summary ────────────────────────╮
+│   Today · Wed, Dec 23                                           1h 29m ││ Yesterday · Tue, Dec 22   3h 56m │
+│   ▶ Writing project plan           ACME          17:52–now    00:12:11 ││ ACME         ███████████  3h 26m │
+│     Code review                    ACME          16:24–17:26  01:02:00 ││ Internal     █▋              30m │
+│     Standup                        —             15:34–15:49  00:15:00 ││                                  │
+│   Yesterday · Tue, Dec 22                                       3h 56m ││ This week · Dec 21–27     6h 45m │
+│ >   Fix flaky tests                ACME          14:00–15:50  01:50:00 ││   Mon 21 █████            1h 20m │
+│     1:1 with manager               Internal      13:00–13:30  00:30:00 ││ ▸ Tue 22 ███████████████  3h 56m │
+│     API integration spike          ACME          09:15–10:51  01:36:00 ││   Today  ██████           1h 29m │
+│   Mon, Dec 21                                                   1h 20m ││   Thu 24                         │
+│     ...                                                                ││   ...                            │
+╰────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────╯
+```
+
 - When idle, the Timer panel shows a muted "no timer running — press c to start".
 - Dialogs (start, edit, log, help) render as centered popups over the panels,
   lazygit-style.
@@ -174,7 +200,8 @@ Roughly in expected priority order; reordered by feedback during Phase 3.
 - Tag / client pickers when starting or editing an entry (projects are done; fuzzy
   matching for the project list is a possible follow-up)
 - Billable flag
-- Reports: daily/weekly totals view (Reports API)
+- Reports beyond the loaded 8 days (Reports API); the Summary panel covers day and
+  week totals within them
 - Multi-workspace switching
 - Offline queue (start/stop while offline, sync later)
 - Pomodoro mode

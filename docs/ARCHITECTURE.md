@@ -17,7 +17,7 @@ lazytoggl/
     └── ui/
         ├── app.go          # root model: panel focus, dialog routing, global keys
         ├── keys.go         # key.Binding definitions (drives the help view)
-        ├── panels/         # timer.go, entries.go
+        ├── panels/         # timer.go, entries.go, summary.go
         ├── dialogs/        # start.go, edit.go, confirm.go
         ├── theme/          # theme.go: lipgloss styles, Panel(), adaptive light/dark
         └── onboard/         # first-run token entry, run as its own tea.Program
