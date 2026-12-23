@@ -128,8 +128,11 @@ ordinary checked tag.
 - **List rows:** inside the description column, after the description and one space,
   muted. The description is never cut for tags: tags fill the leftover width, whole
   tags first, then `+N` for the rest (`theme.Tags`). If not even the first tag fits
-  with its count, the tags are cut with `…`, or dropped below 2 columns. No column
-  moves, so the width rules of `entries-list` hold unchanged.
+  with its count, the first is cut with `…`, keeping the count while that leaves it 3
+  columns; below 2 columns no tag shows. No column moves, so the width rules of
+  `entries-list` hold unchanged.
+- **Edit review:** `tags  <before> -> <after>` on one line, or the after side on a
+  line of its own when both don't fit.
 - **Timer panel:** the same, in the space the description leaves.
 - **Dialogs:** the tags row, the dropdown's and suggestions' rows, the review.
 

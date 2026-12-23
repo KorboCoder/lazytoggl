@@ -7,7 +7,7 @@ import (
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
 )
 
-// PickResult reports what a key did to a ProjectPicker or atSuggest.
+// PickResult reports what a key did to a picker or an inline dropdown.
 type PickResult int
 
 const (
@@ -55,9 +55,9 @@ func (p ProjectPicker) Update(k tea.KeyMsg) (ProjectPicker, PickResult) {
 	return p, PickEditing
 }
 
-// listKey handles the keys a project list owns while open: moving the
-// selection, picking, and cancelling. ok is false for any other key.
-func listKey(l *ProjectList, k tea.KeyMsg) (res PickResult, ok bool) {
+// listKey handles the keys a list owns while open: moving the selection,
+// picking, and cancelling. ok is false for any other key.
+func listKey(l pickList, k tea.KeyMsg) (res PickResult, ok bool) {
 	switch k.String() {
 	case "up", "ctrl+p":
 		l.Move(-1)

@@ -63,7 +63,7 @@ func TestSuggestionsSkipBlankAndArchivedDropUnknownProject(t *testing.T) {
 		entry("Old work", 103, 3), // Old Client is archived
 		entry("Lost project", 999, 4),
 	}, listProjects)
-	if len(got) != 1 || got[0] != (suggestion{"Lost project", 0}) {
+	if len(got) != 1 || got[0].key() != (suggestionKey{"Lost project", 0}) {
 		t.Fatalf("suggestions = %+v, want only Lost project, with no project", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestSuggestKeys(t *testing.T) {
 	s.Update(keyMsg("ctrl+n"))
 	s.Update(keyMsg("ctrl+n"))
 	res, ok := s.Update(keyMsg("tab"))
-	if !ok || res != PickPicked || s.Picked() != (suggestion{"Stand-in", 101}) {
+	if !ok || res != PickPicked || s.Picked().key() != (suggestionKey{"Stand-in", 101}) {
 		t.Fatalf("tab = %v, %v, picked %+v; want Stand-in on ACME", res, ok, s.Picked())
 	}
 	if s.Open() {
@@ -147,7 +147,7 @@ func TestSuggestKeys(t *testing.T) {
 	s.Update(keyMsg("down"))
 	s.Update(keyMsg("down"))
 	s.Update(keyMsg("ctrl+p"))
-	if res, _ := s.Update(keyMsg("enter")); res != PickPicked || s.Picked() != (suggestion{"Standup", 102}) {
+	if res, _ := s.Update(keyMsg("enter")); res != PickPicked || s.Picked().key() != (suggestionKey{"Standup", 102}) {
 		t.Fatalf("picked %+v after down, down, ctrl+p; want Standup on Internal", s.Picked())
 	}
 	s.Filter("stand", 0)
@@ -180,5 +180,16 @@ func TestSuggestViewTruncatesDescription(t *testing.T) {
 	r := rows(s)
 	if len(r) != 1 || ansi.StringWidth(r[0]) > 48 || !strings.Contains(r[0], "…") || !strings.HasSuffix(r[0], "Internal") {
 		t.Fatalf("row = %q, want at most 48 columns, the description cut, Internal kept", r)
+	}
+}
+
+func TestSuggestionsCarryNewestTags(t *testing.T) {
+	old, recent := entry("Standup", 102, 5), entry("Standup", 102, 1)
+	old.Tags, recent.Tags = []string{"bug"}, []string{"meeting"}
+	s := newDescSuggest([]toggl.TimeEntry{old, recent}, listProjects)
+	s.Filter("stand", 0)
+	r := rows(s)
+	if len(r) != 1 || !strings.Contains(r[0], "Standup #meeting") || !strings.HasSuffix(r[0], "Internal") {
+		t.Fatalf("rows = %q, want one Standup #meeting on Internal", r)
 	}
 }

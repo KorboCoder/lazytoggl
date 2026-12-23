@@ -528,12 +528,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if p := m.pausedEntry(); p != nil {
 			m.setStatus("resuming…", false)
-			return m, m.startCmd(toggl.StartRequest{Description: p.Description, ProjectID: p.ProjectID})
+			return m, m.startCmd(toggl.StartRequest{Description: p.Description, ProjectID: p.ProjectID, Tags: p.Tags})
 		}
 		return m, nil
 
 	case key.Matches(msg, m.keys.Create):
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList(), m.entries)
+		m.dialog = dialogs.NewStart("Start entry", "", 0, nil, m.projectList(), m.entries)
 		return m, textinput.Blink
 
 	case key.Matches(msg, m.keys.Log):
@@ -548,7 +548,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Edit):
 		if e := m.actionTarget(rows); e != nil {
-			m.dialog = dialogs.NewEdit(*e, m.now, m.projectList())
+			m.dialog = dialogs.NewEdit(*e, m.now, m.projectList(), m.entries)
 			return m, textinput.Blink
 		}
 		return m, nil
@@ -630,7 +630,7 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 			m.setStatus("stopping…", false)
 			return m, m.stopCmd(run.ID)
 		}
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList(), m.entries)
+		m.dialog = dialogs.NewStart("Start entry", "", 0, nil, m.projectList(), m.entries)
 		return m, textinput.Blink
 	}
 
@@ -643,7 +643,7 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 		return m, m.stopCmd(row.Entry.ID)
 	}
 	m.dialog = dialogs.NewStart("Resume entry", row.Entry.Description,
-		row.Entry.ProjectID, m.projectList(), m.entries)
+		row.Entry.ProjectID, row.Entry.Tags, m.projectList(), m.entries)
 	return m, textinput.Blink
 }
 

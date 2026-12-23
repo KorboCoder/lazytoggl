@@ -48,12 +48,14 @@ func TestEditTabCyclesRowsAndWraps(t *testing.T) {
 	d.dialogContains("> stop")
 	d.keys("tab", "tab") // duration, then project
 	d.dialogContains("> project")
+	d.key("tab")
+	d.dialogContains("> tags")
 	d.key("tab") // wrap
 	d.dialogContains("> description")
 	d.key("shift+tab") // wrap backwards
-	d.dialogContains("> project")
+	d.dialogContains("> tags")
 	d.key("up")
-	d.dialogContains("> duration")
+	d.dialogContains("> project")
 }
 
 func TestEditEnterOnDescriptionMovesOn(t *testing.T) {
@@ -278,11 +280,13 @@ func TestEditAcceptingAnUnchangedFieldIsNotAChange(t *testing.T) {
 
 func TestEditHelpLinesMatchEachState(t *testing.T) {
 	d := openEditID3(t)
-	d.dialogContains("enter edit time")
+	d.dialogContains("@ project · # tag")
 	d.dialogContains("esc done")
 	d.dialogLacks("enter save")
+	d.key("tab")
+	d.dialogContains("enter edit time")
 
-	d.keys("tab", "enter")
+	d.key("enter")
 	d.dialogContains("ctrl+a/x")
 	d.dialogContains("esc revert")
 	d.dialogContains("tab date/time")

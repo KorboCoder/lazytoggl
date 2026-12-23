@@ -112,19 +112,25 @@ func Truncate(s string, w int) string {
 
 // Tags lays out tag names as "#a #b" in at most w cells: as many whole tags
 // as fit, then "+N" for the N left out. When not even the first fits with
-// its count, the first is cut with an ellipsis; below 2 cells, nothing.
+// its count, the first is cut with an ellipsis, keeping the count if that
+// leaves the tag 3 cells; below 2 cells, nothing.
 func Tags(tags []string, w int) string {
 	if len(tags) == 0 || w < 2 {
 		return ""
 	}
-	for k := len(tags); k > 0; k-- {
-		s := "#" + strings.Join(tags[:k], " #")
-		if k < len(tags) {
-			s += fmt.Sprintf(" +%d", len(tags)-k)
+	count := func(k int) string {
+		if k == len(tags) {
+			return ""
 		}
-		if lipgloss.Width(s) <= w {
+		return fmt.Sprintf(" +%d", len(tags)-k)
+	}
+	for k := len(tags); k > 0; k-- {
+		if s := "#" + strings.Join(tags[:k], " #") + count(k); lipgloss.Width(s) <= w {
 			return s
 		}
+	}
+	if c := count(1); w-lipgloss.Width(c) >= 3 {
+		return Truncate("#"+tags[0], w-lipgloss.Width(c)) + c
 	}
 	return Truncate("#"+tags[0], w)
 }

@@ -170,7 +170,7 @@ func TestEditRunningFormShowsProjectRow(t *testing.T) {
 
 func TestEditEnterOnProjectRowOpensPicker(t *testing.T) {
 	d := openEditID3(t)
-	d.keys("shift+tab", "enter") // wrap back from description to project
+	d.keys("shift+tab", "shift+tab", "enter") // wrap back from description to project
 	d.dialogContains("search or create")
 	d.dialogContains("No project") // the entry has a project to remove
 }
@@ -222,7 +222,7 @@ func TestEditReviewShowsNewProject(t *testing.T) {
 
 // pickNoProject opens ID3's project picker and picks "No project".
 func pickNoProject(d *driver) {
-	d.keys("shift+tab", "enter", "enter")
+	d.keys("shift+tab", "shift+tab", "enter", "enter")
 }
 
 func TestEditReviewShowsProjectRemoved(t *testing.T) {
@@ -318,7 +318,7 @@ func TestProjectPopupsKeepHelpVisible(t *testing.T) {
 	e := openEditID3(t) // the edit dialog's dropdown and picker
 	e.keys(" ", "@")
 	e.dialogContains("↑/↓ choose · enter pick · esc close")
-	e.keys("esc", "shift+tab", "enter")
+	e.keys("esc", "shift+tab", "shift+tab", "enter")
 	e.dialogContains("↑/↓ choose · enter pick · esc close")
 }
 
@@ -396,7 +396,7 @@ func keyEnter() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }
 // saves there, and the form is walked row by row.
 func TestEditPickFromRowKeepsFocus(t *testing.T) {
 	d := openEditID3(t)
-	d.keys("shift+tab", "enter", "acm", "enter") // project row is last
+	d.keys("shift+tab", "shift+tab", "enter", "acm", "enter") // project, before tags
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
 	d.dialogContains("ACME")

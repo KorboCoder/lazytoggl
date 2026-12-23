@@ -13,24 +13,35 @@ import (
 )
 
 // suggestion is a past entry offered for a description: picking it sets
-// both the description and the project.
+// the description and the project, and adds its tags.
 type suggestion struct {
+	Description string
+	ProjectID   int64
+	Tags        []string // the most recent entry's
+}
+
+// key is what makes a suggestion distinct: its description and project.
+type suggestionKey struct {
 	Description string
 	ProjectID   int64
 }
 
-// fill puts the suggestion's description in ti and returns its project.
-func (sg suggestion) fill(ti *textinput.Model) projectChoice {
+func (sg suggestion) key() suggestionKey { return suggestionKey{sg.Description, sg.ProjectID} }
+
+// fill puts the suggestion's description in ti, sets its project, and adds
+// its tags.
+func (sg suggestion) fill(ti *textinput.Model, project *projectChoice, tags *[]string) {
 	ti.SetValue(sg.Description)
 	ti.CursorEnd()
-	return projectChoice{ID: sg.ProjectID}
+	*project = projectChoice{ID: sg.ProjectID}
+	*tags = addTags(*tags, sg.Tags...)
 }
 
 // maxSuggestions is how many rows the dropdown shows at most.
 const maxSuggestions = 5
 
 // buildSuggestions lists each distinct description and project pair among
-// entries once, most recent first. Blank descriptions are skipped, and so
+// entries once, most recent first, with the tags of its most recent entry. Blank descriptions are skipped, and so
 // are archived projects: no project list offers them, and Toggl won't start
 // an entry on one. A project not among projects (deleted, or projects never
 // loaded) is dropped from its suggestion: the row couldn't name it, and its
@@ -42,18 +53,18 @@ func buildSuggestions(entries []toggl.TimeEntry, projects []toggl.Project) []sug
 	}
 	sorted := append([]toggl.TimeEntry(nil), entries...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Start.After(sorted[j].Start) })
-	seen := map[suggestion]bool{}
+	seen := map[suggestionKey]bool{}
 	var out []suggestion
 	for _, e := range sorted {
-		s := suggestion{Description: e.Description, ProjectID: e.ProjectID}
+		s := suggestion{Description: e.Description, ProjectID: e.ProjectID, Tags: e.Tags}
 		isActive, known := active[s.ProjectID]
 		if !known {
 			s.ProjectID = 0
 		}
-		if strings.TrimSpace(s.Description) == "" || (known && !isActive) || seen[s] {
+		if strings.TrimSpace(s.Description) == "" || (known && !isActive) || seen[s.key()] {
 			continue
 		}
-		seen[s] = true
+		seen[s.key()] = true
 		out = append(out, s)
 	}
 	return out
@@ -99,12 +110,12 @@ func (s *descSuggest) Filter(text string, projectID int64) {
 	if q == "" {
 		return
 	}
-	current := suggestion{Description: strings.TrimSpace(text), ProjectID: projectID}
+	current := suggestionKey{Description: strings.TrimSpace(text), ProjectID: projectID}
 	var prefix, inner []suggestion
 	for _, sg := range s.all {
 		d := strings.ToLower(sg.Description)
 		switch {
-		case sg == current:
+		case sg.key() == current:
 		case strings.HasPrefix(d, q):
 			prefix = append(prefix, sg)
 		case strings.Contains(d, q):
@@ -147,8 +158,8 @@ func (s *descSuggest) Update(k tea.KeyMsg) (PickResult, bool) {
 }
 
 // View renders the rows, width columns wide: the description on the left,
-// cut first when space runs out, and the project's name on the right in its
-// colour.
+// cut first when space runs out, then its tags, muted, in the room left,
+// and the project's name on the right in its colour.
 func (s descSuggest) View(width int) string {
 	w := width - 2 // the selection marker
 	lines := make([]string, len(s.shown))
@@ -162,14 +173,20 @@ func (s descSuggest) View(width int) string {
 		if name != "" {
 			gap = 2
 		}
-		desc := theme.Truncate(sg.Description, w-lipgloss.Width(name)-gap)
+		descW := w - lipgloss.Width(name) - gap
 		marker, descStyle := "  ", lipgloss.NewStyle()
 		if i == s.sel {
 			marker, descStyle = "> ", theme.CursorStyle
 		}
-		line := descStyle.Render(marker + desc)
+		desc := theme.Truncate(sg.Description, descW)
+		plain, styled := desc, descStyle.Render(marker+desc)
+		if t := theme.Tags(sg.Tags, descW-lipgloss.Width(desc)-1); t != "" {
+			plain += " " + t
+			styled += " " + theme.MutedStyle.Render(t)
+		}
+		line := styled
 		if name != "" {
-			pad := theme.Pad(w - lipgloss.Width(desc) - lipgloss.Width(name))
+			pad := theme.Pad(w - lipgloss.Width(plain) - lipgloss.Width(name))
 			line += pad + lipgloss.NewStyle().Foreground(lipgloss.Color(p.Color)).Render(name)
 		}
 		lines[i] = line

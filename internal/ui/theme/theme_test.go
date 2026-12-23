@@ -71,7 +71,9 @@ func TestTags(t *testing.T) {
 		{[]string{"bug", "deep-work"}, 15, "#bug #deep-work"},
 		{[]string{"bug", "deep-work"}, 14, "#bug +1"},
 		{[]string{"bug", "deep-work", "meeting"}, 16, "#bug +2"},
-		{[]string{"deep-work", "x"}, 6, "#deep…"},
+		{[]string{"deep-work", "x"}, 6, "#d… +1"},
+		{[]string{"deep-work", "x"}, 5, "#dee…"},
+		{[]string{"deep-work"}, 6, "#deep…"},
 		{[]string{"bug"}, 2, "#…"},
 		{[]string{"bug"}, 1, ""},
 	}

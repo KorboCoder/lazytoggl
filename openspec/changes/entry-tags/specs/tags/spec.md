@@ -14,7 +14,7 @@ An entry SHALL have a set of tag names, read from the `tags` of the time entries
 - **THEN** the entry has no tags
 
 ### Requirement: Tags in the list and the Timer panel
-A tagged entry's row SHALL show its tags as `#name`, separated by spaces, muted, one space after the description and inside the description's column. The description SHALL keep priority: tags SHALL use only the width the description leaves, showing whole tags in order and then `+N` for the N hidden ones; when not even the first tag fits with its count, the tags SHALL be cut with `…`, and dropped when fewer than 2 columns are left. The Timer panel SHALL show the entry's tags the same way after its description.
+A tagged entry's row SHALL show its tags as `#name`, separated by spaces, muted, one space after the description and inside the description's column. The description SHALL keep priority: tags SHALL use only the width the description leaves, showing whole tags in order and then `+N` for the N hidden ones; when not even the first tag fits with its count, the first tag SHALL be cut with `…`, keeping the count when that leaves it 3 columns, and tags SHALL be dropped when fewer than 2 columns are left. The Timer panel SHALL show the entry's tags the same way after its description.
 
 #### Scenario: Tags after the description
 - **WHEN** the list shows `Standup` tagged `meeting` on a wide terminal

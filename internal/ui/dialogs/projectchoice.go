@@ -45,11 +45,11 @@ func projectLabel(c projectChoice, projects []toggl.Project) string {
 	return "(unknown project)"
 }
 
-// popupWidth is the outer width of the project dropdown and picker.
+// popupWidth is the outer width of the inline dropdowns and the pickers.
 const popupWidth = pickerWidth + 4
 
-// projectPopup boxes a project list (or picker) view for overlaying.
-func projectPopup(title, content string) string {
+// listPopup boxes a list or picker view for overlaying.
+func listPopup(title, content string) string {
 	return theme.Panel(title, content, popupWidth, strings.Count(content, "\n")+3, true)
 }
 

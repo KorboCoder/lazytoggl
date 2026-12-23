@@ -444,7 +444,7 @@ func TestGapKeysTypeIntoOpenDialog(t *testing.T) {
 // the next enter logs (spec project-picking, "Pick, then log").
 func TestLogPickFromRowThenEnterLogs(t *testing.T) {
 	d := newDriver(t)
-	d.keys("m", "standup", "shift+tab", "enter", "int", "enter") // project row is last
+	d.keys("m", "standup", "shift+tab", "shift+tab", "enter", "int", "enter") // project, before tags
 	d.dialogLacks("search or create")
 	d.dialogContains("> description")
 	d.key("enter")
@@ -460,7 +460,7 @@ func TestLogPickFromRowThenEnterLogs(t *testing.T) {
 func TestLogPickerEscKeepsProjectRow(t *testing.T) {
 	d := newDriver(t)
 	openLog(d)
-	d.keys("shift+tab", "enter", "esc")
+	d.keys("shift+tab", "shift+tab", "enter", "esc")
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
 }

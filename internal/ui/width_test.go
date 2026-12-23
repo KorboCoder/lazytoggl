@@ -17,8 +17,8 @@ import (
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
 )
 
-// longDriver has a timer running for 101 hours, long descriptions, and long
-// project names, one of them wide (CJK).
+// longDriver has a timer running for 101 hours, long descriptions, long
+// project names, one of them wide (CJK), and long tag lists.
 func longDriver(t *testing.T) *driver {
 	d := newDriver(t)
 	d.m.projects[101] = toggl.Project{ID: 101, Name: "A client with a very long project name", Color: "#e36a00", Active: true}
@@ -29,8 +29,12 @@ func longDriver(t *testing.T) *driver {
 		case 1:
 			e.Start = fixedNow.Add(-101 * time.Hour)
 			e.Description = "A timer left running over a long weekend by accident, with a long note"
+			e.Tags = []string{"a-rather-long-tag-name-for-the-week", "deep-work"}
+		case 2:
+			e.Tags = []string{"meeting", "recurring", "team-wide-sync", "タグ"}
 		case 3:
 			e.Description = "週次の振り返りとロードマップの見直しミーティング"
+			e.Tags = []string{"バグ", "deep-work"}
 		}
 	}
 	return d
@@ -43,7 +47,13 @@ const minHeight = timerH + 5 + 2
 func TestViewFitsTerminal(t *testing.T) {
 	// minWidth is where a state starts being checked: dialogs keep their
 	// fixed 56-column box on a narrower terminal.
-	minWidth := map[string]int{"long, start dialog with suggestions": 56}
+	minWidth := map[string]int{
+		"long, start dialog with suggestions": 56,
+		"long, start dialog tag dropdown":     56,
+		"long, start dialog tag checklist":    56,
+		"long, edit dialog tag checklist":     56,
+		"long, edit review of tags":           56,
+	}
 	states := map[string]func(*testing.T) *driver{
 		"fixtures": newDriver,
 		"long":     longDriver,
@@ -68,6 +78,35 @@ func TestViewFitsTerminal(t *testing.T) {
 		"long, start dialog with suggestions": func(t *testing.T) *driver {
 			d := longDriver(t)
 			d.keys("c", "a")
+			return d
+		},
+		"long, filter by tag": func(t *testing.T) *driver {
+			d := longDriver(t)
+			d.key("/")
+			d.typeText("#deep")
+			d.key("enter")
+			return d
+		},
+		"long, start dialog tag dropdown": func(t *testing.T) *driver {
+			d := longDriver(t)
+			d.keys("c", "#")
+			return d
+		},
+		"long, start dialog tag checklist": func(t *testing.T) *driver {
+			d := longDriver(t)
+			d.keys("c", "tab", "tab", "enter")
+			return d
+		},
+		"long, edit dialog tag checklist": func(t *testing.T) *driver {
+			d := longDriver(t)
+			d.keys("e", "shift+tab", "enter")
+			return d
+		},
+		"long, edit review of tags": func(t *testing.T) *driver {
+			d := longDriver(t)
+			d.keys("e", "shift+tab", "enter")
+			d.typeText("another-long-new-tag")
+			d.keys(" ", "enter", "esc")
 			return d
 		},
 		"long, help": func(t *testing.T) *driver {
