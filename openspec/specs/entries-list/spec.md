@@ -212,11 +212,19 @@ The app SHALL turn on mouse reporting. Outside dialogs, the mouse wheel over the
 - **THEN** the dialog stays open and the selection doesn't change
 
 ### Requirement: Terminal window title
-The app SHALL set the terminal window title to `▶ HH:MM <description> · lazytoggl` while an entry is running, where `HH:MM` is its elapsed time cut to the minute, to `⏸ HH:MM <description> · lazytoggl` while the Timer panel shows a paused entry, and to `lazytoggl` otherwise; an entry without a description SHALL show `(no description)`. The app SHALL send the title only when its text changes. On quit, the app SHALL ask the terminal to restore the title it had before the app started.
+The app SHALL set the terminal window title to `▶ HH:MM <description> · lazytoggl` while an entry is running, where `HH:MM` is its elapsed time cut to the minute (hours in full past 99, never below `00:00`), to `⏸ HH:MM <description> · lazytoggl` while the Timer panel shows a paused entry, and to `lazytoggl` otherwise; an entry without a description SHALL show `(no description)`, and control characters (C0, DEL, C1, ESC among them) SHALL be removed from the description so it cannot end the title sequence. The app SHALL send the title only when its text changes. On quit, the app SHALL ask the terminal to restore the title it had before the app started.
 
 #### Scenario: Running timer
 - **WHEN** "Writing project plan" has run for 12 minutes and 30 seconds
 - **THEN** the window title is `▶ 00:12 Writing project plan · lazytoggl`
+
+#### Scenario: A long timer
+- **WHEN** the running entry has run for 123 hours and 45 minutes
+- **THEN** the window title starts `▶ 123:45`
+
+#### Scenario: Control characters in the description
+- **WHEN** the running entry's description contains an escape sequence
+- **THEN** the title shows the description with its control characters removed
 
 #### Scenario: Within the same minute
 - **WHEN** the clock ticks from 12 minutes 30 seconds to 12 minutes 31 seconds of elapsed time

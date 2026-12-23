@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -778,7 +779,17 @@ func windowTitle(running, paused *toggl.TimeEntry, now time.Time) string {
 	if e == nil {
 		return "lazytoggl"
 	}
-	return fmt.Sprintf("%s %s %s · lazytoggl", icon, theme.FormatClock(e.Elapsed(now).Truncate(time.Minute))[:5], label(*e))
+	d := max(e.Elapsed(now), 0).Truncate(time.Minute)
+	clock := fmt.Sprintf("%02d:%02d", int(d/time.Hour), int(d/time.Minute)%60)
+	// The title goes out inside an OSC sequence: a control character in the
+	// description (ESC, BEL, C1) could end it early and inject another.
+	desc := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, label(*e))
+	return fmt.Sprintf("%s %s %s · lazytoggl", icon, clock, desc)
 }
 
 // noticeView renders the floating API-error popup for the top-right corner.

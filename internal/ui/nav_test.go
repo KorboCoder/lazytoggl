@@ -398,3 +398,23 @@ func TestWindowTitleSentOnlyOnChange(t *testing.T) {
 	wantTitles(t, d.update(entryPausedMsg{entry: run}), "⏸ 00:11 Writing project plan · lazytoggl")
 	wantTitles(t, d.update(tickMsg(fixedNow.Add(10*time.Minute))))
 }
+
+func TestWindowTitleClockAndDescription(t *testing.T) {
+	running := func(start time.Time, desc string) *toggl.TimeEntry {
+		return &toggl.TimeEntry{ID: 9, Start: start, Duration: -1, Description: desc}
+	}
+	for _, c := range []struct {
+		name string
+		e    *toggl.TimeEntry
+		want string
+	}{
+		{"100 hours or more", running(fixedNow.Add(-(123*time.Hour + 45*time.Minute + 30*time.Second)), "Marathon"),
+			"▶ 123:45 Marathon · lazytoggl"},
+		{"start ahead of the clock", running(fixedNow.Add(5*time.Minute), "Skewed"), "▶ 00:00 Skewed · lazytoggl"},
+		{"control characters", running(fixedNow, "a\x1b]0;pwned\x07b\x7f\u009bc\td\n"), "▶ 00:00 a]0;pwnedbcd · lazytoggl"},
+	} {
+		if got := windowTitle(c.e, nil, fixedNow); got != c.want {
+			t.Errorf("%s: title = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

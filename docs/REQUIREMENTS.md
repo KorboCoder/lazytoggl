@@ -88,8 +88,9 @@
   is shortened.
 - Adaptive styling for light and dark terminals.
 - The terminal window title shows the timer: `▶ 00:12 Writing project plan ·
-  lazytoggl` while running (elapsed to the minute), `⏸ 00:12 …` while paused,
-  `lazytoggl` when idle. It is sent only when its text changes, and the terminal's own
+  lazytoggl` while running (elapsed to the minute, `123:45` past 99 hours), `⏸ 00:12 …`
+  while paused, `lazytoggl` when idle. Control characters in the description are
+  dropped, so a description can't inject escape sequences. It is sent only when its text changes, and the terminal's own
   title comes back on quit where the terminal keeps a title stack.
 
 ## Keymap
