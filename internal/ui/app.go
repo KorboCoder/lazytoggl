@@ -369,6 +369,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.updateCmd(msg.Entry)
 
 	case tea.KeyMsg:
+		// Keys that arrive in one read (tmux send-keys, a slow link, key
+		// repeat) come as one multi-rune msg, which no binding matches.
+		// Outside text inputs they are keys, so press them one at a time; a
+		// key that opens a dialog or the filter then hands it the rest.
+		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Paste && m.dialog == nil && !m.filtering {
+			var cmds []tea.Cmd
+			var next tea.Model = m
+			for _, r := range msg.Runes {
+				var cmd tea.Cmd
+				next, cmd = next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: msg.Alt})
+				cmds = append(cmds, cmd)
+			}
+			return next, tea.Batch(cmds...)
+		}
 		// While quitting, only a second q/ctrl+c acts (quitting at once):
 		// anything else could start work that would be dropped on exit.
 		if m.quitting {
