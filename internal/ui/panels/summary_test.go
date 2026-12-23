@@ -367,3 +367,19 @@ func indexWith(t *testing.T, lines []string, s string) int {
 	t.Fatalf("no line contains %q in %q", s, lines)
 	return -1
 }
+
+func TestSummaryViewFiltered(t *testing.T) {
+	s := Summarize(nil, sumProjects, sumNow, sumNow)
+	s.Filtered = true
+	out := ansi.Strip(SummaryView(s, sumNow, SummaryWidth, 24, false))
+	if !strings.HasPrefix(out, "╭─ Summary · filtered ─") {
+		t.Fatalf("title: %q", strings.SplitN(out, "\n", 2)[0])
+	}
+	if !strings.Contains(out, "no matches") || strings.Contains(out, "nothing tracked") {
+		t.Fatalf("empty filtered day:\n%s", out)
+	}
+	s.Filtered = false
+	if out := ansi.Strip(SummaryView(s, sumNow, SummaryWidth, 24, false)); !strings.HasPrefix(out, "╭─ Summary ──") {
+		t.Fatalf("unfiltered title: %q", strings.SplitN(out, "\n", 2)[0])
+	}
+}

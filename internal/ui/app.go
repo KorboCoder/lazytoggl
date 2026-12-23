@@ -45,6 +45,11 @@ type Model struct {
 	focus        int
 	dialog       dialogs.Dialog
 
+	// filter is the list's / filter: its value is the query (see rows), and
+	// filtering is set while its line is open and takes the keys.
+	filter    textinput.Model
+	filtering bool
+
 	// pausedID is the entry shown "paused" in the Timer panel: stopped via
 	// space, but kept visible (frozen clock, ⏸) until resumed or superseded
 	// by a new entry. Toggl has no native pause, so this is UI-only state
@@ -91,6 +96,7 @@ func New(svc toggl.Service) Model {
 		help:     help.New(),
 		projects: map[int64]toggl.Project{},
 		focus:    focusEntries,
+		filter:   newFilterInput(),
 		now:      time.Now(),
 		loading:  true,
 		status:   "loading…",
@@ -164,6 +170,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.help.Width = msg.Width
+		// The filter line scrolls within the panel: prompt and cursor aside.
+		m.filter.Width = theme.PanelInnerWidth(m.entriesWidth()) - lipgloss.Width(m.filter.Prompt) - 1
 		return m, nil
 
 	case tickMsg:
@@ -210,7 +218,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries = append([]toggl.TimeEntry{msg.entry}, m.entries...)
 		m.pausedID = 0
 		m.notice = ""
-		m.setStatus("timer started", false)
+		m.setStatus("timer started"+m.hiddenNote(msg.entry), false)
 		m.clampCursor()
 		return m, nil
 
@@ -242,9 +250,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.replaceEntry(msg.entry)
 		// An edit can move the entry to another day; keep it selected.
-		m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), msg.entry.ID)
+		m.selectEntry(msg.entry.ID)
 		m.notice = ""
-		m.setStatus(savedStatus(msg.entry, prevStart, m.now), false)
+		m.setStatus(savedStatus(msg.entry, prevStart, m.now)+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case deleteFailedMsg:
@@ -257,10 +265,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Back where it was, without moving the cursor off what the user
 		// has moved on to.
-		sel, hasSel := m.entriesPanel.Selected(panels.BuildRows(m.entries, m.now))
+		id, hasSel := m.selectedID()
 		m.restore(msg.gone)
-		if hasSel && sel.Kind == panels.RowEntry {
-			m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), sel.Entry.ID)
+		if hasSel {
+			m.entriesPanel.SelectID(m.rows(), id)
 		}
 		return m.Update(errMsg{msg.err})
 
@@ -342,9 +350,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case entryLoggedMsg:
 		m.replaceEntry(msg.entry)
-		m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), msg.entry.ID)
+		m.selectEntry(msg.entry.ID)
 		m.notice = ""
-		m.setStatus(loggedStatus(msg.entry, m.now), false)
+		m.setStatus(loggedStatus(msg.entry, m.now)+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case dialogs.EditSubmitMsg:
@@ -377,6 +385,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dialog, cmd = m.dialog.Update(msg)
 			return m, cmd
 		}
+		if m.filtering {
+			return m.handleFilterKey(msg)
+		}
 		return m.handleKey(msg)
 
 	default:
@@ -391,12 +402,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	rows := panels.BuildRows(m.entries, m.now)
+	rows := m.rows()
 
 	switch {
 	case msg.String() == "esc":
-		m.notice = ""
+		// The topmost thing goes first: the floating error popup, then the
+		// filter.
+		if m.notice != "" {
+			m.notice = ""
+		} else if m.query() != "" {
+			m.clearFilter()
+		}
 		return m, nil
+
+	case key.Matches(msg, m.keys.Filter):
+		return m.openFilter()
 
 	case key.Matches(msg, m.keys.Quit):
 		return m.quit()
@@ -474,7 +494,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if p := m.pending; p != nil {
 			m.pending = nil
 			m.restore(p.deletedEntry)
-			m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), p.entry.ID)
+			m.entriesPanel.SelectID(m.rows(), p.entry.ID)
 		}
 		return m, nil
 	}
@@ -586,7 +606,17 @@ func (m Model) View() string {
 			statusLine += strings.Repeat(" ", gap) + q
 		}
 	}
-	helpView := m.help.View(m.keys)
+	var helpView string
+	if m.filtering {
+		helpView = m.help.View(newFilterHelp())
+	} else {
+		keys := m.keys
+		if m.query() != "" {
+			keys.Filter.SetHelp("/", "edit filter")
+			keys.ClearFilter.SetEnabled(true)
+		}
+		helpView = m.help.View(keys)
+	}
 	bottomH := lipgloss.Height(statusLine) + lipgloss.Height(helpView)
 
 	const timerH = 3
@@ -596,20 +626,23 @@ func (m Model) View() string {
 	}
 
 	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
-	rows := panels.BuildRows(m.entries, m.now)
-	entriesW := m.width
-	if panels.SummaryFits(m.width) {
-		entriesW -= panels.SummaryWidth
+	rows := m.rows()
+	entriesW := m.entriesWidth()
+	filter := panels.ListFilter{Query: m.query()}
+	if m.filtering {
+		filter.Input = m.filter.View()
 	}
 	entriesView := m.entriesPanel.View(rows, m.projects, m.now, entriesW, entriesH,
-		m.loading, m.focus == focusEntries)
+		m.loading, m.focus == focusEntries, filter)
 	if entriesW < m.width {
 		day := m.now
 		if row, ok := m.entriesPanel.Selected(rows); ok && row.Kind == panels.RowEntry {
 			day = row.Entry.Start
 		}
-		summary := panels.SummaryView(panels.Summarize(m.entries, m.projects, day, m.now),
-			m.now, panels.SummaryWidth, entriesH, m.loading)
+		// The summary counts what the list shows: under /acme, "ACME this week".
+		s := panels.Summarize(m.listed(), m.projects, day, m.now)
+		s.Filtered = filter.Query != ""
+		summary := panels.SummaryView(s, m.now, panels.SummaryWidth, entriesH, m.loading)
 		entriesView = lipgloss.JoinHorizontal(lipgloss.Top, entriesView, summary)
 	}
 
@@ -703,7 +736,23 @@ func (m *Model) setStatus(s string, isErr bool) {
 }
 
 func (m *Model) clampCursor() {
-	m.entriesPanel.Clamp(panels.BuildRows(m.entries, m.now))
+	m.entriesPanel.Clamp(m.rows())
+}
+
+// selectEntry moves the cursor onto entry id, or onto a listed row when the
+// filter hides it.
+func (m *Model) selectEntry(id int64) {
+	m.entriesPanel.SelectID(m.rows(), id)
+	m.clampCursor()
+}
+
+// entriesWidth is the Entries panel's width, which the Summary panel shares
+// on wide terminals.
+func (m Model) entriesWidth() int {
+	if panels.SummaryFits(m.width) {
+		return m.width - panels.SummaryWidth
+	}
+	return m.width
 }
 
 // savedStatus is the status after an edit. An entry whose start was moved

@@ -20,6 +20,11 @@ type keyMap struct {
 	Tab      key.Binding
 	Help     key.Binding
 	Quit     key.Binding
+
+	// Filter (/) opens the list's filter line; ClearFilter (esc) is only
+	// for the help line, enabled while a filter is applied.
+	Filter      key.Binding
+	ClearFilter key.Binding
 }
 
 func defaultKeys() keyMap {
@@ -39,11 +44,14 @@ func defaultKeys() keyMap {
 		Tab:      key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch panel")),
 		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
+
+		Filter:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
+		ClearFilter: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter"), key.WithDisabled()),
 	}
 }
 
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Space, k.Create, k.Log, k.Enter, k.Edit, k.Delete, k.Help}
+	return []key.Binding{k.Space, k.Create, k.Log, k.Enter, k.Edit, k.Delete, k.Help, k.Filter, k.ClearFilter}
 }
 
 func (k keyMap) FullHelp() [][]key.Binding {
@@ -52,6 +60,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.Space, k.Create, k.Log, k.Enter},
 		{k.GapBelow, k.GapAbove},
 		{k.Edit, k.Delete, k.Undo, k.Refresh},
+		{k.Filter, k.ClearFilter},
 		{k.Help, k.Quit},
 	}
 }

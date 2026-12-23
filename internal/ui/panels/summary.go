@@ -49,7 +49,8 @@ type DayTotal struct {
 // Summary is the week (Monday first) holding the summarized day.
 type Summary struct {
 	Week     [7]DayTotal
-	Selected int // index of the summarized day in Week
+	Selected int  // index of the summarized day in Week
+	Filtered bool // only the entries a list filter shows were counted
 }
 
 func (s Summary) Day() DayTotal { return s.Week[s.Selected] }
@@ -157,14 +158,18 @@ const (
 // SummaryView renders the Summary panel: the summarized day's projects, then
 // its week day by day. Every line is built to the inner width exactly.
 func SummaryView(s Summary, now time.Time, width, height int, loading bool) string {
+	title, empty := "Summary", "nothing tracked"
+	if s.Filtered {
+		title, empty = "Summary · filtered", "no matches"
+	}
 	if loading && s.Total() == 0 {
-		return theme.Panel("Summary", theme.MutedStyle.Render("loading…"), width, height, false)
+		return theme.Panel(title, theme.MutedStyle.Render("loading…"), width, height, false)
 	}
 	inner := theme.PanelInnerWidth(width)
 	week := weekLines(s, now, inner)
 	room := height - 2 - 1 - 1 - len(week) // borders, day header, blank line
-	lines := append(dayLines(s.Day(), now, inner, room), "")
-	return theme.Panel("Summary", strings.Join(append(lines, week...), "\n"), width, height, false)
+	lines := append(dayLines(s.Day(), now, inner, room, empty), "")
+	return theme.Panel(title, strings.Join(append(lines, week...), "\n"), width, height, false)
 }
 
 // minProjectRows is how many project rows the day keeps on a short panel,
@@ -172,8 +177,9 @@ func SummaryView(s Summary, now time.Time, width, height int, loading bool) stri
 const minProjectRows = 3
 
 // dayLines is the day's header and up to room project rows (at least
-// minProjectRows); projects that don't fit fold into one "+N more" row.
-func dayLines(d DayTotal, now time.Time, w, room int) []string {
+// minProjectRows); projects that don't fit fold into one "+N more" row. empty
+// is the line for a day with nothing counted.
+func dayLines(d DayTotal, now time.Time, w, room int, empty string) []string {
 	label, date := dayLabel(d.Date, now), dayDate(d.Date)
 	if label == date {
 		date = ""
@@ -184,7 +190,7 @@ func dayLines(d DayTotal, now time.Time, w, room int) []string {
 	}
 	lines := []string{headerLine(label, theme.FormatTotal(d.Total), w, date, partial)}
 	if len(d.Projects) == 0 {
-		return append(lines, theme.MutedStyle.Render("nothing tracked"))
+		return append(lines, theme.MutedStyle.Render(empty))
 	}
 
 	shown, folded := d.Projects, []ProjectTotal(nil)

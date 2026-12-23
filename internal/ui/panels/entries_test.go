@@ -133,7 +133,7 @@ var viewProjects = map[int64]toggl.Project{
 func renderList(t *testing.T, entries []toggl.TimeEntry, width int) []string {
 	t.Helper()
 	var p Entries
-	view := p.View(BuildRows(entries, viewNow), viewProjects, viewNow, width, 20, false, true)
+	view := p.View(BuildRows(entries, viewNow), viewProjects, viewNow, width, 20, false, true, ListFilter{})
 	lines := strings.Split(ansi.Strip(view), "\n")
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w != width {
@@ -278,5 +278,64 @@ func TestHeaderShowsDateAndAlignedTotal(t *testing.T) {
 		if got := endCol(t, header, total); got != durEnd {
 			t.Errorf("header %q: total ends at %d, want %d (the duration column)", header, got, durEnd)
 		}
+	}
+}
+
+// renderFiltered renders the panel under a filter, like renderList, and
+// returns every line (borders included).
+func renderFiltered(t *testing.T, entries []toggl.TimeEntry, f ListFilter, width, height int) []string {
+	t.Helper()
+	var p Entries
+	view := p.View(BuildRows(entries, viewNow), viewProjects, viewNow, width, height, false, true, f)
+	lines := strings.Split(ansi.Strip(view), "\n")
+	if len(lines) != height {
+		t.Fatalf("panel is %d lines, want %d", len(lines), height)
+	}
+	for i, l := range lines {
+		if w := lipgloss.Width(l); w != width {
+			t.Fatalf("line %d is %d cells wide, want %d:\n%s", i, w, width, strings.Join(lines, "\n"))
+		}
+	}
+	return lines
+}
+
+func TestEntriesFilterTitle(t *testing.T) {
+	lines := renderFiltered(t, viewEntries()[1:2], ListFilter{Query: "stand"}, 80, 10)
+	if !strings.HasPrefix(lines[0], "╭─ Entries · /stand (1) ─") {
+		t.Fatalf("title = %q", lines[0])
+	}
+	lines = renderFiltered(t, viewEntries(), ListFilter{}, 80, 10)
+	if !strings.HasPrefix(lines[0], "╭─ Entries ──") {
+		t.Fatalf("unfiltered title = %q", lines[0])
+	}
+}
+
+func TestEntriesFilterTitleFits(t *testing.T) {
+	q := "a filter far too long to fit in the border of a narrow panel"
+	lines := renderFiltered(t, nil, ListFilter{Query: q}, 40, 6)
+	if !strings.Contains(lines[0], "…") || !strings.Contains(lines[0], "(0)") || !strings.HasSuffix(lines[0], "─╮") {
+		t.Fatalf("title = %q, want the query cut and the count kept", lines[0])
+	}
+}
+
+func TestEntriesFilterInputLine(t *testing.T) {
+	lines := renderFiltered(t, viewEntries(), ListFilter{Query: "", Input: "/ stand"}, 80, 6)
+	if got := strings.TrimSpace(strings.Trim(lines[4], "│")); got != "/ stand" {
+		t.Fatalf("last inner line = %q, want the filter input", got)
+	}
+	// Three lines are left for rows: the header and the first two entries.
+	if !strings.Contains(lines[3], "Standup") || strings.Contains(strings.Join(lines, "\n"), "Late deploy") {
+		t.Fatalf("rows above the input:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestEntriesFilterNoMatches(t *testing.T) {
+	lines := renderFiltered(t, nil, ListFilter{Query: "xyz"}, 80, 6)
+	view := strings.Join(lines, "\n")
+	if !strings.Contains(view, `no entries match "xyz"`) || strings.Contains(view, "press c") {
+		t.Fatalf("empty filtered list:\n%s", view)
+	}
+	if !strings.Contains(lines[0], "Entries · /xyz (0)") {
+		t.Fatalf("title = %q", lines[0])
 	}
 }

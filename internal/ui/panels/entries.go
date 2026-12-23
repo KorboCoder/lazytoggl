@@ -87,14 +87,16 @@ func (m *Entries) Move(rows []Row, delta int) {
 	}
 }
 
-// SelectID moves the cursor onto the row holding entry id, if it's listed.
-func (m *Entries) SelectID(rows []Row, id int64) {
+// SelectID moves the cursor onto the row holding entry id, and reports
+// whether it is listed.
+func (m *Entries) SelectID(rows []Row, id int64) bool {
 	for i, r := range rows {
 		if r.Kind == RowEntry && r.Entry.ID == id {
 			m.Cursor = i
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // Clamp snaps the cursor onto the nearest selectable row after the row set
@@ -134,11 +136,20 @@ func (m *Entries) Selected(rows []Row) (Row, bool) {
 	return rows[m.Cursor], true
 }
 
+// ListFilter is the list's / filter as the panel shows it.
+type ListFilter struct {
+	Query string // the filter text; "" when the list isn't filtered
+	Input string // the rendered filter line while it is typed; "" when closed
+}
+
 // View renders the panel at the given size, keeping the cursor scrolled into
-// view.
-func (m *Entries) View(rows []Row, projects map[int64]toggl.Project, now time.Time, width, height int, loading, focused bool) string {
+// view. rows are the listed rows, already filtered.
+func (m *Entries) View(rows []Row, projects map[int64]toggl.Project, now time.Time, width, height int, loading, focused bool, filter ListFilter) string {
 	cols := layoutColumns(theme.PanelInnerWidth(width), anyOvernight(rows))
 	visible := height - 2
+	if filter.Input != "" {
+		visible-- // the filter line takes the panel's last line
+	}
 	if visible < 1 {
 		visible = 1
 	}
@@ -161,12 +172,38 @@ func (m *Entries) View(rows []Row, projects map[int64]toggl.Project, now time.Ti
 	}
 	if len(rows) == 0 {
 		hint := "no entries yet — press c to start one"
-		if loading {
+		switch {
+		case loading:
 			hint = "loading…"
+		case filter.Query != "":
+			hint = theme.Truncate(fmt.Sprintf("no entries match %q", filter.Query), cols.inner-gutterW)
 		}
 		lines = append(lines, "  "+theme.MutedStyle.Render(hint))
 	}
-	return theme.Panel("Entries", strings.Join(lines, "\n"), width, height, focused)
+	if filter.Input != "" {
+		for len(lines) < visible {
+			lines = append(lines, "")
+		}
+		lines = append(lines, filter.Input)
+	}
+	return theme.Panel(entriesTitle(rows, filter.Query, width), strings.Join(lines, "\n"), width, height, focused)
+}
+
+// entriesTitle is "Entries", or with a filter "Entries · /query (n)", n the
+// listed entries; the query is cut so the title fits the panel's border.
+func entriesTitle(rows []Row, query string, width int) string {
+	if query == "" {
+		return "Entries"
+	}
+	n := 0
+	for _, r := range rows {
+		if r.Kind == RowEntry {
+			n++
+		}
+	}
+	head, tail := "Entries · /", fmt.Sprintf(" (%d)", n)
+	room := width - 6 - lipgloss.Width(head+tail) // "╭─ ", " ─╮"
+	return head + theme.Truncate(query, max(room, 1)) + tail
 }
 
 const (
