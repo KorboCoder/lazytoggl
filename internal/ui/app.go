@@ -84,6 +84,10 @@ type Model struct {
 	// reply; hasQuota is false until a reply brought one. See liveQuota.
 	quota    toggl.Quota
 	hasQuota bool
+
+	// title is the terminal window title last sent; Update sends a new one
+	// only when windowTitle changes.
+	title string
 }
 
 // noticeTTL is how long the API-error popup stays up if not dismissed.
@@ -162,7 +166,21 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.loadCmd(true), tickCmd())
 }
 
+// Update handles msg, then keeps the list's stored scroll offset in step
+// with what View draws (so clicks hit the drawn rows) and sends the window
+// title when it changed.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	m = next.(Model)
+	m.entriesPanel.Scroll(len(m.rows()), m.listRows())
+	if t := windowTitle(m.runningEntry(), m.pausedEntry(), m.now); t != m.title {
+		m.title = t
+		cmd = tea.Batch(cmd, tea.SetWindowTitle(t))
+	}
+	return m, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if isAPIReply(msg) {
 		m.quota, m.hasQuota = m.svc.Quota()
 	}
@@ -404,6 +422,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleKey(msg)
 
+	case tea.MouseMsg:
+		if m.dialog != nil || m.quitting {
+			return m, nil
+		}
+		return m.handleMouse(msg)
+
 	default:
 		// Everything else (e.g. cursor blink) belongs to the open dialog.
 		if m.dialog != nil {
@@ -458,6 +482,30 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Down):
 		m.entriesPanel.Move(rows, 1)
+		return m, nil
+
+	case key.Matches(msg, m.keys.Top):
+		m.entriesPanel.Top(rows)
+		return m, nil
+
+	case key.Matches(msg, m.keys.Bottom):
+		m.entriesPanel.Bottom(rows)
+		return m, nil
+
+	case key.Matches(msg, m.keys.HalfDown), key.Matches(msg, m.keys.HalfUp):
+		dir := 1
+		if key.Matches(msg, m.keys.HalfUp) {
+			dir = -1
+		}
+		m.entriesPanel.Page(rows, m.listRows(), dir)
+		return m, nil
+
+	case key.Matches(msg, m.keys.NextDay):
+		m.entriesPanel.Day(rows, 1)
+		return m, nil
+
+	case key.Matches(msg, m.keys.PrevDay):
+		m.entriesPanel.Day(rows, -1)
 		return m, nil
 
 	case key.Matches(msg, m.keys.Space):
@@ -620,24 +668,8 @@ func (m Model) View() string {
 			statusLine += strings.Repeat(" ", gap) + q
 		}
 	}
-	var helpView string
-	if m.filtering {
-		helpView = m.help.View(newFilterHelp())
-	} else {
-		keys := m.keys
-		if m.query() != "" {
-			keys.Filter.SetHelp("/", "edit filter")
-			keys.ClearFilter.SetEnabled(true)
-		}
-		helpView = m.help.View(keys)
-	}
-	bottomH := lipgloss.Height(statusLine) + lipgloss.Height(helpView)
-
-	const timerH = 3
-	entriesH := m.height - timerH - bottomH
-	if entriesH < 5 {
-		entriesH = 5
-	}
+	helpView := m.helpView()
+	entriesH := m.entriesHeight()
 
 	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
 	rows := m.rows()
@@ -673,6 +705,73 @@ func (m Model) View() string {
 		}
 	}
 	return view
+}
+
+// helpView is the help line (or, with ? pressed, the full help).
+func (m Model) helpView() string {
+	if m.filtering {
+		return m.help.View(newFilterHelp())
+	}
+	keys := m.keys
+	if m.query() != "" {
+		keys.Filter.SetHelp("/", "edit filter")
+		keys.ClearFilter.SetEnabled(true)
+	}
+	return m.help.View(keys)
+}
+
+// timerH is the Timer panel's height; the Entries panel starts below it.
+const timerH = 3
+
+// entriesHeight is the Entries panel's height: what the Timer panel, the
+// status line, and the help line leave. View, paging, and the mouse all
+// measure the list with it.
+func (m Model) entriesHeight() int {
+	return max(m.height-timerH-1-lipgloss.Height(m.helpView()), 5)
+}
+
+// listRows is how many rows the Entries panel shows.
+func (m Model) listRows() int { return panels.ListRows(m.entriesHeight(), m.filtering) }
+
+// handleMouse: the wheel moves the list selection; a left click selects the
+// entry under it or focuses the panel under it. Rows are hit-tested by the
+// panel from the offset it drew with.
+func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	rows := m.rows()
+	switch {
+	case msg.Button == tea.MouseButtonWheelUp:
+		m.entriesPanel.Move(rows, -1)
+	case msg.Button == tea.MouseButtonWheelDown:
+		m.entriesPanel.Move(rows, 1)
+	case msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress:
+	case msg.Y < timerH:
+		// The filter line keeps focus on the list while it is open.
+		if !m.filtering {
+			m.focus = focusTimer
+		}
+	case msg.X < m.entriesWidth() && msg.Y < timerH+m.entriesHeight():
+		i, ok := m.entriesPanel.RowAt(rows, msg.Y-timerH, m.listRows())
+		if ok && rows[i].Kind == panels.RowEntry {
+			m.entriesPanel.Cursor = i
+		} else if m.filtering {
+			return m, nil // the filter line, or the panel's border
+		}
+		m.focus = focusEntries
+	}
+	return m, nil
+}
+
+// windowTitle is the terminal title: the Timer panel's entry with its
+// elapsed time to the minute, so it changes at most once a minute.
+func windowTitle(running, paused *toggl.TimeEntry, now time.Time) string {
+	icon, e := "▶", running
+	if e == nil {
+		icon, e = "⏸", paused
+	}
+	if e == nil {
+		return "lazytoggl"
+	}
+	return fmt.Sprintf("%s %s %s · lazytoggl", icon, theme.FormatClock(e.Elapsed(now).Truncate(time.Minute))[:5], label(*e))
 }
 
 // noticeView renders the floating API-error popup for the top-right corner.

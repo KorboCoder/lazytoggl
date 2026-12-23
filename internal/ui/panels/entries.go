@@ -69,10 +69,96 @@ func dayLabel(t, now time.Time) string {
 func dayDate(t time.Time) string { return t.Local().Format("Mon, Jan 2") }
 
 // Entries is the list panel: it owns only cursor and scroll state; rows are
-// rebuilt from the app's entry slice every frame.
+// rebuilt from the app's entry slice every frame. offset, the first visible
+// row, is kept across frames, so the view only scrolls when the cursor would
+// leave it and a click maps to the row drawn under it (RowAt).
 type Entries struct {
 	Cursor int
 	offset int
+}
+
+// ListRows is how many rows fit in a panel height lines tall: the borders
+// take two lines and an open filter line one more.
+func ListRows(height int, filterOpen bool) int {
+	visible := height - 2
+	if filterOpen {
+		visible--
+	}
+	return max(visible, 1)
+}
+
+// Scroll moves the view just enough to show the cursor, within n rows.
+func (m *Entries) Scroll(n, visible int) {
+	if m.Cursor < m.offset {
+		m.offset = m.Cursor
+	}
+	if m.Cursor >= m.offset+visible {
+		m.offset = m.Cursor - visible + 1
+	}
+	m.offset = max(min(m.offset, n-visible), 0)
+}
+
+// RowAt is the index of the row drawn on line y of the panel (0 is the top
+// border), and whether a row is drawn there.
+func (m *Entries) RowAt(rows []Row, y, visible int) (int, bool) {
+	i := m.offset + y - 1
+	if y < 1 || y > visible || i >= len(rows) {
+		return 0, false
+	}
+	return i, true
+}
+
+// Top and Bottom select the first and last entry.
+func (m *Entries) Top(rows []Row) { m.seek(rows, 0, 1) }
+
+func (m *Entries) Bottom(rows []Row) { m.seek(rows, len(rows)-1, -1) }
+
+// Page moves the cursor and the view by half of visible rows, down (dir 1)
+// or up (-1), so the cursor keeps its place on screen.
+func (m *Entries) Page(rows []Row, visible, dir int) {
+	if len(rows) == 0 {
+		return
+	}
+	step := dir * max(visible/2, 1)
+	m.offset += step
+	m.seek(rows, max(min(m.Cursor+step, len(rows)-1), 0), dir)
+	m.Scroll(len(rows), visible)
+}
+
+// Day moves to the first entry of the next day down (dir 1), or up (-1) to
+// the first entry of the cursor's day, and from there of the day above, like
+// vim's ]] and [[. At the ends of the list it stays put.
+func (m *Entries) Day(rows []Row, dir int) {
+	if m.Cursor < 0 || m.Cursor >= len(rows) {
+		return
+	}
+	h := m.Cursor // the cursor's day header
+	for h >= 0 && rows[h].selectable() {
+		h--
+	}
+	if dir < 0 && m.Cursor > h+1 {
+		m.Cursor = h + 1
+		return
+	}
+	for i := h + dir; i >= 0 && i+1 < len(rows); i += dir {
+		if !rows[i].selectable() {
+			m.Cursor = i + 1
+			return
+		}
+	}
+}
+
+// seek puts the cursor on the selectable row nearest i, looking in
+// direction dir first, then back.
+func (m *Entries) seek(rows []Row, i, dir int) {
+	for _, d := range []int{dir, -dir} {
+		for j := i; j >= 0 && j < len(rows); j += d {
+			if rows[j].selectable() {
+				m.Cursor = j
+				return
+			}
+		}
+	}
 }
 
 // Move steps the cursor by delta (-1/+1), skipping header rows.
@@ -146,25 +232,8 @@ type ListFilter struct {
 // view. rows are the listed rows, already filtered.
 func (m *Entries) View(rows []Row, projects map[int64]toggl.Project, now time.Time, width, height int, loading, focused bool, filter ListFilter) string {
 	cols := layoutColumns(theme.PanelInnerWidth(width), anyOvernight(rows))
-	visible := height - 2
-	if filter.Input != "" {
-		visible-- // the filter line takes the panel's last line
-	}
-	if visible < 1 {
-		visible = 1
-	}
-	if m.Cursor < m.offset {
-		m.offset = m.Cursor
-	}
-	if m.Cursor >= m.offset+visible {
-		m.offset = m.Cursor - visible + 1
-	}
-	if max := len(rows) - visible; m.offset > max {
-		m.offset = max
-	}
-	if m.offset < 0 {
-		m.offset = 0
-	}
+	visible := ListRows(height, filter.Input != "") // the filter line takes the last line
+	m.Scroll(len(rows), visible)
 
 	var lines []string
 	for i := m.offset; i < len(rows) && i < m.offset+visible; i++ {

@@ -14,6 +14,12 @@ import (
 	"github.com/KorboCoder/lazytoggl/internal/ui/onboard"
 )
 
+// XTWINOPS 22 / 23: push and pop the window title.
+const (
+	pushTitle = "\x1b[22;0t"
+	popTitle  = "\x1b[23;0t"
+)
+
 func main() {
 	useMock := flag.Bool("mock", false, "run against in-memory mock data instead of the real Toggl API")
 	flag.Parse()
@@ -33,8 +39,13 @@ func main() {
 		svc = client
 	}
 
-	p := tea.NewProgram(ui.New(svc), tea.WithAltScreen())
+	// The app sets the window title (see ui.windowTitle). Save the
+	// terminal's own on its title stack and put it back after: Bubble Tea
+	// doesn't, and terminals without a stack ignore both.
+	fmt.Print(pushTitle)
+	p := tea.NewProgram(ui.New(svc), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	final, err := p.Run()
+	fmt.Print(popTitle)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lazytoggl:", err)
 		os.Exit(1)

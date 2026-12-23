@@ -3,12 +3,20 @@ package ui
 import "github.com/charmbracelet/bubbles/key"
 
 type keyMap struct {
-	Up     key.Binding
-	Down   key.Binding
-	Enter  key.Binding
-	Space  key.Binding
-	Create key.Binding
-	Log    key.Binding
+	Up   key.Binding
+	Down key.Binding
+	// Top / Bottom, HalfDown / HalfUp, and NextDay / PrevDay jump through
+	// the list: ends, half pages, and day starts (vim's ]] and [[).
+	Top      key.Binding
+	Bottom   key.Binding
+	HalfDown key.Binding
+	HalfUp   key.Binding
+	NextDay  key.Binding
+	PrevDay  key.Binding
+	Enter    key.Binding
+	Space    key.Binding
+	Create   key.Binding
+	Log      key.Binding
 	// GapBelow / GapAbove (o / O) log into the gap below / above the
 	// selected entry, like vim's open-line.
 	GapBelow key.Binding
@@ -31,6 +39,12 @@ func defaultKeys() keyMap {
 	return keyMap{
 		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		Top:      key.NewBinding(key.WithKeys("g", "home"), key.WithHelp("g", "first")),
+		Bottom:   key.NewBinding(key.WithKeys("G", "end"), key.WithHelp("G", "last")),
+		HalfDown: key.NewBinding(key.WithKeys("ctrl+d", "pgdown"), key.WithHelp("ctrl+d", "half page down")),
+		HalfUp:   key.NewBinding(key.WithKeys("ctrl+u", "pgup"), key.WithHelp("ctrl+u", "half page up")),
+		NextDay:  key.NewBinding(key.WithKeys("]"), key.WithHelp("]", "next day")),
+		PrevDay:  key.NewBinding(key.WithKeys("["), key.WithHelp("[", "day start / previous day")),
 		Enter:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "resume/stop")),
 		Space:    key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "pause/resume")),
 		Create:   key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "new entry")),
@@ -57,6 +71,7 @@ func (k keyMap) ShortHelp() []key.Binding {
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.Tab},
+		{k.Top, k.Bottom, k.HalfDown, k.HalfUp, k.NextDay, k.PrevDay},
 		{k.Space, k.Create, k.Log, k.Enter},
 		{k.GapBelow, k.GapAbove},
 		{k.Edit, k.Delete, k.Undo, k.Refresh},

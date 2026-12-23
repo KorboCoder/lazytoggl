@@ -133,6 +133,16 @@ func (d *driver) key(s string) {
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlX})
 	case "shift+tab":
 		d.press(tea.KeyMsg{Type: tea.KeyShiftTab})
+	case "ctrl+d":
+		d.press(tea.KeyMsg{Type: tea.KeyCtrlD})
+	case "pgdown":
+		d.press(tea.KeyMsg{Type: tea.KeyPgDown})
+	case "pgup":
+		d.press(tea.KeyMsg{Type: tea.KeyPgUp})
+	case "home":
+		d.press(tea.KeyMsg{Type: tea.KeyHome})
+	case "end":
+		d.press(tea.KeyMsg{Type: tea.KeyEnd})
 	case "up":
 		d.press(tea.KeyMsg{Type: tea.KeyUp})
 	case "down":

@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -337,5 +338,128 @@ func TestEntriesFilterNoMatches(t *testing.T) {
 	}
 	if !strings.Contains(lines[0], "Entries · /xyz (0)") {
 		t.Fatalf("title = %q", lines[0])
+	}
+}
+
+func TestEntriesJumps(t *testing.T) {
+	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
+	rows := testRows(now) // H0 E1 E2 H3 E4 H5 E6
+
+	steps := []struct {
+		name string
+		from int
+		move func(*Entries)
+		want int
+	}{
+		{"top", 6, func(p *Entries) { p.Top(rows) }, 1},
+		{"bottom", 1, func(p *Entries) { p.Bottom(rows) }, 6},
+		{"next day from the day's first", 1, func(p *Entries) { p.Day(rows, 1) }, 4},
+		{"next day from inside a day", 2, func(p *Entries) { p.Day(rows, 1) }, 4},
+		{"next day at the last day", 6, func(p *Entries) { p.Day(rows, 1) }, 6},
+		{"day start from inside a day", 2, func(p *Entries) { p.Day(rows, -1) }, 1},
+		{"previous day from a day's start", 4, func(p *Entries) { p.Day(rows, -1) }, 1},
+		{"previous day from the oldest day", 6, func(p *Entries) { p.Day(rows, -1) }, 4},
+		{"previous day at the first day", 1, func(p *Entries) { p.Day(rows, -1) }, 1},
+		{"half page down", 2, func(p *Entries) { p.Page(rows, 4, 1) }, 4},
+		{"half page down onto a header snaps on", 1, func(p *Entries) { p.Page(rows, 4, 1) }, 4},
+		{"half page down past the end", 6, func(p *Entries) { p.Page(rows, 4, 1) }, 6},
+		{"half page up", 6, func(p *Entries) { p.Page(rows, 4, -1) }, 4},
+		{"half page up onto the top header snaps back", 2, func(p *Entries) { p.Page(rows, 4, -1) }, 1},
+	}
+	for _, s := range steps {
+		p := Entries{Cursor: s.from}
+		s.move(&p)
+		if p.Cursor != s.want {
+			t.Errorf("%s: cursor %d -> %d, want %d", s.name, s.from, p.Cursor, s.want)
+		}
+	}
+
+	var empty Entries
+	empty.Top(nil)
+	empty.Bottom(nil)
+	empty.Day(nil, 1)
+	empty.Page(nil, 4, 1)
+	if empty.Cursor != 0 {
+		t.Fatalf("moves on an empty list left cursor at %d", empty.Cursor)
+	}
+}
+
+// longRows is one day of n entries, "entry 01" newest: row i (i ≥ 1) is
+// "entry i".
+func longRows(now time.Time, n int) []Row {
+	var entries []toggl.TimeEntry
+	for i := 1; i <= n; i++ {
+		e := fin(int64(i), now.Add(-time.Duration(i)*10*time.Minute), 5*time.Minute)
+		e.Description = fmt.Sprintf("entry %02d", i)
+		entries = append(entries, e)
+	}
+	return BuildRows(entries, now)
+}
+
+// topRow renders the panel and returns its first content line.
+func topRow(p *Entries, rows []Row, height int) string {
+	view := ansi.Strip(p.View(rows, nil, viewNow, 60, height, false, true, ListFilter{}))
+	return strings.Split(view, "\n")[1]
+}
+
+func TestEntriesScrollKeepsView(t *testing.T) {
+	rows := longRows(viewNow.Add(10*time.Hour), 30)
+	const height = 12 // 10 rows
+	var p Entries
+	for i := 0; i < 15; i++ {
+		p.Move(rows, 1)
+		topRow(&p, rows, height)
+	}
+	before := topRow(&p, rows, height)
+	if !strings.Contains(before, "entry 06") {
+		t.Fatalf("after scrolling to entry 15 the top row is %q, want entry 06", before)
+	}
+	p.Move(rows, -1)
+	if after := topRow(&p, rows, height); after != before {
+		t.Fatalf("moving up inside the view scrolled it: top row %q, was %q", after, before)
+	}
+
+	// A half page moves the view with the cursor.
+	p.Page(rows, ListRows(height, false), 1)
+	if got := topRow(&p, rows, height); !strings.Contains(got, "entry 11") {
+		t.Fatalf("after a half page down the top row is %q, want entry 11", got)
+	}
+}
+
+func TestEntriesRowAt(t *testing.T) {
+	rows := longRows(viewNow.Add(10*time.Hour), 30)
+	const height = 12
+	visible := ListRows(height, false)
+	var p Entries
+	for i := 0; i < 15; i++ {
+		p.Move(rows, 1)
+	}
+	p.Scroll(len(rows), visible) // what each frame does
+
+	lines := strings.Split(ansi.Strip(p.View(rows, nil, viewNow, 60, height, false, true, ListFilter{})), "\n")
+	for y := 1; y <= visible; y++ {
+		i, ok := p.RowAt(rows, y, visible)
+		want := fmt.Sprintf("entry %02d", i)
+		if !ok || !strings.Contains(lines[y], want) {
+			t.Fatalf("RowAt(%d) = %d, %v; line drawn there is %q", y, i, ok, lines[y])
+		}
+	}
+	for _, y := range []int{0, visible + 1, height, -1} {
+		if i, ok := p.RowAt(rows, y, visible); ok {
+			t.Errorf("RowAt(%d) = %d, want no row (border or outside)", y, i)
+		}
+	}
+
+	// The filter line takes the last row: it is no list row.
+	fv := ListRows(height, true)
+	if _, ok := p.RowAt(rows, fv+1, fv); ok {
+		t.Error("RowAt on the filter line returned a row")
+	}
+
+	// Below a short list's last row there is nothing to hit.
+	short := testRows(viewNow)
+	var q Entries
+	if _, ok := q.RowAt(short, len(short)+1, visible); ok {
+		t.Error("RowAt below the last row returned a row")
 	}
 }
