@@ -28,22 +28,39 @@ func TestBurstOfKeysActsAsEachKey(t *testing.T) {
 	if id, _ := d.m.selectedID(); id != 1 {
 		t.Fatalf("selected = %d after a \"kk\" burst, want 1", id)
 	}
+
+	// A held key, and a mix of navigation keys, act as the same keys
+	// pressed one at a time.
+	for burstKeys, keys := range map[string][]string{"jjj": {"j", "j", "j"}, "Gk]": {"G", "k", "]"}, "jjk": {"j", "j", "k"}} {
+		got, want := newDriver(t), newDriver(t)
+		got.press(burst(burstKeys))
+		want.keys(keys...)
+		if got.selected() != want.selected() || want.selected() == 1 {
+			t.Fatalf("selected = %d after %q as one msg, want %d (not 1) as pressed one at a time",
+				got.selected(), burstKeys, want.selected())
+		}
+	}
 }
 
-// A burst that opens a dialog types the rest into it, as the keys would one
-// at a time.
-func TestBurstOpeningDialogTypesTheRest(t *testing.T) {
-	d := newDriver(t)
-	d.press(burst("cfoo"))
-	d.dialogContains("Start entry")
-	d.dialogContains("foo")
-}
-
-func TestBurstOpeningFilterTypesTheRest(t *testing.T) {
-	d := newDriver(t)
-	d.press(burst("/stand"))
-	if !d.m.filtering || d.m.query() != "stand" {
-		t.Fatalf("filtering=%v query=%q, want the filter open on \"stand\"", d.m.filtering, d.m.query())
+// Without bracketed paste a pasted line arrives as one msg too. Unless it
+// is one key repeated or only navigation keys, it is text: no key acts.
+func TestBurstOfTextIsNotKeys(t *testing.T) {
+	for _, text := range []string{"do the thing", "quit or refresh"} {
+		d := newDriver(t)
+		before := d.mock.Calls("RecentEntries")
+		d.press(burst(text))
+		if id := d.selected(); id != 1 || d.m.pending != nil || d.m.quitting || d.m.dialog != nil || d.m.filtering {
+			t.Fatalf("%q: selected %d, pending %v, quitting %v, dialog %v, filtering %v; want nothing to act",
+				text, id, d.m.pending, d.m.quitting, d.m.dialog != nil, d.m.filtering)
+		}
+		for _, m := range []string{"Stop", "Start", "Update", "Delete"} {
+			if n := d.mock.Calls(m); n != 0 {
+				t.Errorf("%q: %s called %d times, want 0", text, m, n)
+			}
+		}
+		if n := d.mock.Calls("RecentEntries"); n != before {
+			t.Errorf("%q: refreshed (%d -> %d entries fetches)", text, before, n)
+		}
 	}
 }
 

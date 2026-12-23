@@ -394,11 +394,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.updateCmd(msg.Entry)
 
 	case tea.KeyMsg:
-		// Keys that arrive in one read (tmux send-keys, a slow link, key
-		// repeat) come as one multi-rune msg, which no binding matches.
-		// Outside text inputs they are keys, so press them one at a time; a
-		// key that opens a dialog or the filter then hands it the rest.
+		// Keys that arrive in one read (key repeat, tmux send-keys, a slow
+		// link) come as one multi-rune msg, which no binding matches. So
+		// does a paste without bracketed paste, so outside text inputs only
+		// a held key or navigation keys are pressed one at a time; any other
+		// burst may be text, which must not run commands.
 		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Paste && m.dialog == nil && !m.filtering {
+			if !isKeyBurst(msg.Runes) {
+				return m, nil
+			}
 			var cmds []tea.Cmd
 			var next tea.Model = m
 			for _, r := range msg.Runes {
@@ -751,6 +755,17 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.focus = focusEntries
 	}
 	return m, nil
+}
+
+// isKeyBurst is whether runes that came as one msg are keys, not text: one
+// key repeated, or only the list's navigation keys, which change nothing.
+func isKeyBurst(runes []rune) bool {
+	repeated, nav := true, true
+	for _, r := range runes {
+		repeated = repeated && r == runes[0]
+		nav = nav && strings.ContainsRune("jkgG[]", r)
+	}
+	return repeated || nav
 }
 
 // windowTitle is the terminal title: the Timer panel's entry with its

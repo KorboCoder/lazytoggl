@@ -144,15 +144,19 @@ An entry that doesn't match the filter SHALL stay hidden from the list even righ
 - **THEN** the log dialog opens on the gap up to the hidden entry's start, not past it
 
 ### Requirement: Keys typed in a burst
-When several printable keys arrive together as one key message (key repeat, a terminal multiplexer, a slow connection) and no dialog or filter input is open, the app SHALL act on each key in order, as if pressed one at a time. A key in the burst that opens a dialog or the filter input SHALL hand it the rest of the burst. A paste SHALL NOT be treated as keys. Inside a dialog or the filter input, a burst SHALL be typed as text, unchanged.
+When several printable keys arrive together as one key message (key repeat, a terminal multiplexer, a slow connection) and no dialog or filter input is open, the app SHALL act on each key in order, as if pressed one at a time, when every key is the same (a held key) or every key is a navigation key (`j`, `k`, `g`, `G`, `[`, `]`). Any other such message SHALL be ignored, since it may be text pasted without bracketed paste. A paste SHALL NOT be treated as keys. Inside a dialog or the filter input, a burst SHALL be typed as text, unchanged.
 
 #### Scenario: Two moves in one message
 - **WHEN** the running entry is selected and `jj` arrives as one message
 - **THEN** the cursor moves down two entries, skipping the `Yesterday` header
 
-#### Scenario: Burst that opens a dialog
-- **WHEN** `cfoo` arrives as one message
-- **THEN** the start dialog is open with `foo` typed in the description
+#### Scenario: A held key
+- **WHEN** the running entry is selected and `jjj` arrives as one message
+- **THEN** the cursor moves down three entries
+
+#### Scenario: Text in one message
+- **WHEN** `do the thing` arrives as one message while no input is open
+- **THEN** nothing is deleted, paused, refreshed, opened, or quit, and the cursor stays
 
 #### Scenario: Paste outside an input
 - **WHEN** the text `jjd` is pasted while no input is open

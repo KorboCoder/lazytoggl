@@ -123,7 +123,9 @@ toggles, `enter` acts on the selection.
 The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
 act on the listed rows under a filter, and never stop on a day header. Keys that arrive
 in one burst (key repeat, `tmux send-keys`, a slow SSH link) act one at a time outside
-dialogs and the filter line; inside them a burst is typed as text.
+dialogs and the filter line when they are one key repeated or only `j` `k` `g` `G` `[`
+`]`; any other burst could be pasted text (a terminal without bracketed paste), so it
+does nothing. Inside dialogs and the filter line a burst is typed as text.
 
 ### Help
 
