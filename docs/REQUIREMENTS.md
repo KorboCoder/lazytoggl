@@ -250,7 +250,7 @@ lists the known tags with the entry's own, marked `[x]`.
 | `enter` | tags row | Open the checklist, with its own search line |
 | letters, `backspace` | checklist | Edit the checklist's search (one word: `space` toggles) |
 | `space` | checklist | Toggle the selected tag; on `+ Create "#name"`, add the new tag checked |
-| `enter` | checklist | Keep the changes and close; the start and log dialogs move focus to the description, the edit dialog stays on the tags row |
+| `enter` | checklist | Keep the changes and close. Until something is toggled, it first checks the selected row if unchecked (so `urgent`, `enter` adds `#urgent`); the help reads `enter pick` then, `enter done` otherwise. The start and log dialogs move focus to the description, the edit dialog stays on the tags row |
 | `esc` | checklist | Close it, tags unchanged |
 
 ### Edit dialog

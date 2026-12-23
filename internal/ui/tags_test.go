@@ -127,13 +127,24 @@ func TestStartChecklistAddsTag(t *testing.T) {
 	d, r := newRecordingDriver(t)
 	d.keys("c", "tab", "tab", "enter")
 	d.dialogContains("[ ] #meeting")
-	d.dialogContains("space toggle · enter done · esc cancel")
+	d.dialogContains("space toggle · enter pick · esc cancel")
 	d.typeText("mee")
 	d.keys(" ", "enter")
 	d.dialogContains("> description")
 	d.dialogContains("tags       #meeting")
 	d.key("enter")
 	wantStarted(t, r, "", "meeting")
+}
+
+func TestStartChecklistEnterCreatesTypedTag(t *testing.T) {
+	d, r := newRecordingDriver(t)
+	d.keys("c", "tab", "tab", "enter")
+	d.typeText("urgent")
+	d.dialogContains(`> + Create "#urgent"`)
+	d.key("enter")
+	d.dialogContains("tags       #urgent")
+	d.key("enter")
+	wantStarted(t, r, "", "urgent")
 }
 
 func TestResumeCarriesTags(t *testing.T) {

@@ -177,7 +177,7 @@ func (d *Start) View() string {
 	var help string
 	switch {
 	case d.tagPickerOpen:
-		help = tagPickerHelp
+		help = d.tagPicker.Help()
 	case d.pickerOpen, d.inline.Open(), d.suggest.Selected():
 		help = "↑/↓ choose · enter pick · esc close"
 	case d.suggest.Open():

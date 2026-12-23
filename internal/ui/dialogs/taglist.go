@@ -170,5 +170,3 @@ func tagsLabel(tags []string, w int) string {
 // rowValueWidth is the room a form row leaves its value: the box's inner
 // width less the marker and the padded label.
 const rowValueWidth = boxWidth - 4 - 2 - 11
-
-const tagPickerHelp = "space toggle · enter done · esc cancel"

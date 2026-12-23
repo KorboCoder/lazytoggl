@@ -685,7 +685,7 @@ func (d *Edit) View() string {
 	} else if d.confirmingDiscard {
 		lines = append(lines, theme.MutedStyle.Render("Discard this entry? d discard · esc back"))
 	} else if d.tagPickerOpen {
-		lines = append(lines, theme.MutedStyle.Render(tagPickerHelp))
+		lines = append(lines, theme.MutedStyle.Render(d.tagPicker.Help()))
 	} else if d.pickerOpen || d.inline.Open() || d.suggest.Selected() {
 		lines = append(lines, theme.MutedStyle.Render("↑/↓ choose · enter pick · esc close"))
 	} else if d.suggest.Open() {

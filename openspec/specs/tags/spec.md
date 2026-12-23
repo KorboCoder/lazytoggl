@@ -100,7 +100,7 @@ The start, log, and edit dialogs SHALL show a `tags` row after the project row, 
 - **THEN** the tags row reads `(none)`
 
 ### Requirement: Tag checklist
-`enter` on the tags row SHALL open a checklist of the known tags together with the entry's tags, A–Z, each marked `[x]` when the entry has it and `[ ]` otherwise, under a search line. Typing SHALL filter the checklist by substring and offer `+ Create "#<name>"` as the tag list does. `up`/`down` and `ctrl+p`/`ctrl+n` SHALL move the selection; `space` SHALL toggle the selected tag, or add the new tag checked on the create option. `enter` SHALL keep the changes and close the checklist; `esc` SHALL close it with the tags unchanged. In the start and log dialogs closing with `enter` SHALL return focus to the description; the edit dialog SHALL stay on the tags row.
+`enter` on the tags row SHALL open a checklist of the known tags together with the entry's tags, A–Z, each marked `[x]` when the entry has it and `[ ]` otherwise, under a search line. Typing SHALL filter the checklist by substring and offer `+ Create "#<name>"` as the tag list does. `up`/`down` and `ctrl+p`/`ctrl+n` SHALL move the selection; `space` SHALL toggle the selected tag, or add the new tag checked on the create option. `enter` SHALL keep the changes and close the checklist; when nothing has been toggled since the checklist opened and the selected row is unchecked, `enter` SHALL first check it (on the create option, add the new tag), and it SHALL never uncheck a row. The help line SHALL say `enter pick` when `enter` would check the selected row and `enter done` otherwise. `esc` SHALL close the checklist with the tags unchanged. In the start and log dialogs closing with `enter` SHALL return focus to the description; the edit dialog SHALL stay on the tags row.
 
 #### Scenario: Remove a tag
 - **WHEN** in the edit dialog on `Yesterday task` (tags `bug`, `deep-work`) the user opens the checklist, moves to `#bug`, presses `space`, then `enter`
@@ -109,6 +109,14 @@ The start, log, and edit dialogs SHALL show a `tags` row after the project row, 
 #### Scenario: Esc drops the changes
 - **WHEN** the user toggles a tag in the checklist and presses `esc`
 - **THEN** the tags row is unchanged
+
+#### Scenario: Enter picks the typed tag
+- **WHEN** in the start dialog the user opens the checklist, types `urgent`, and presses `enter`
+- **THEN** the checklist closes and the tags row reads `#urgent`
+
+#### Scenario: Enter after a toggle only keeps
+- **WHEN** the user toggles `#bug` on, moves to `#deep-work`, and presses `enter`
+- **THEN** the tags row reads `#bug`
 
 ### Requirement: Tags in the edit review
 When the tags changed, the edit review SHALL list `tags  <before> -> <after>`, each side as the tags row reads them, using `(none)` for no tags.

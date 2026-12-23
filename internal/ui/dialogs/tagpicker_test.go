@@ -2,6 +2,7 @@ package dialogs
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,34 @@ func TestTagPickerEscCancels(t *testing.T) {
 func TestTagPickerEnterOnEmptyListKeeps(t *testing.T) {
 	if _, res := pickTags(t, NewTagPicker(nil, nil), "enter"); res != PickPicked {
 		t.Fatalf("res = %v, want picked", res)
+	}
+}
+
+// Until something is toggled, enter checks the highlighted row before
+// keeping, so typing a new name and enter adds it; it never unchecks one.
+func TestTagPickerEnterChecksHighlightedUntilAToggle(t *testing.T) {
+	p := NewTagPicker(listTags, nil)
+	if !strings.Contains(p.Help(), "enter pick") {
+		t.Fatalf("help = %q, want enter pick", p.Help())
+	}
+	p, res := pickTags(t, p, "u", "r", "g", "e", "n", "t", "enter")
+	if res != PickPicked || !slices.Equal(p.Tags(), []string{"urgent"}) {
+		t.Fatalf("res %v tags %q, want picked [urgent]", res, p.Tags())
+	}
+
+	p, _ = pickTags(t, NewTagPicker(listTags, nil), "space", "down")
+	if !strings.Contains(p.Help(), "enter done") {
+		t.Fatalf("help = %q after a toggle, want enter done", p.Help())
+	}
+	if p, _ = pickTags(t, p, "enter"); !slices.Equal(p.Tags(), []string{"bug"}) {
+		t.Fatalf("tags = %q, want [bug]: after a toggle enter only keeps", p.Tags())
+	}
+
+	p = NewTagPicker(listTags, []string{"bug"})
+	if !strings.Contains(p.Help(), "enter done") {
+		t.Fatalf("help = %q on a checked row, want enter done", p.Help())
+	}
+	if p, _ = pickTags(t, p, "enter"); !slices.Equal(p.Tags(), []string{"bug"}) {
+		t.Fatalf("tags = %q, want [bug] kept", p.Tags())
 	}
 }
