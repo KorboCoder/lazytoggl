@@ -74,6 +74,10 @@
   time passes. On a narrow terminal it is dropped before the status or the undo hint
   is shortened.
 - Adaptive styling for light and dark terminals.
+- The terminal window title shows the timer: `▶ 00:12 Writing project plan ·
+  lazytoggl` while running (elapsed to the minute), `⏸ 00:12 …` while paused,
+  `lazytoggl` when idle. It is sent only when its text changes, and the terminal's own
+  title comes back on quit where the terminal keeps a title stack.
 
 ## Keymap
 
@@ -93,12 +97,33 @@ toggles, `enter` acts on the selection.
 | `u` | anywhere | Undo the pending delete: the entry comes back as it was (running or paused too), and nothing is sent. The status line shows `deleted "<desc>" · u undo (Ns)` while it can be undone; after 5 seconds the `DELETE` is sent (1 request). One pending delete at a time: deleting another sends the first at once. A refresh keeps it hidden; a failed delete brings it back with the error |
 | `e` / `d` | Timer panel | Edit / delete whatever the panel is showing — the **running** entry, or the **paused** one if nothing is running — regardless of list selection |
 | `j` / `k`, arrows | list | Navigate |
+| `g` / `G`, `home` / `end` | list | First / last entry |
+| `ctrl+d` / `ctrl+u`, `pgdown` / `pgup` | list | Half a page down / up; the view scrolls with the cursor, which keeps its place on screen |
+| `]` / `[` | list | Next (older) day's first entry / the current day's first entry, then the previous (newer) day's: vim's `]]` / `[[`, with up meaning newer in the newest-first list |
 | `/` | anywhere | Filter the list: opens the filter line (on the current filter, to edit it) and focuses the list; see [Filter](#filter) |
 | `esc` | entries list, filter applied | Clear the filter, keeping the selected entry selected (an error popup showing closes first) |
 | `tab` | anywhere | Cycle panel focus |
 | `r` | anywhere | Refresh from API |
 | `?` | anywhere | Help overlay |
 | `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). With a delete pending or in flight, it is sent first and the app quits once it's answered (other keys wait; a delete that didn't go through is printed after exit); `q` again quits at once |
+
+The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
+act on the listed rows under a filter, and never stop on a day header. Keys that arrive
+in one burst (key repeat, `tmux send-keys`, a slow SSH link) act one at a time outside
+dialogs and the filter line; inside them a burst is typed as text.
+
+### Mouse
+
+| Input | Where | Action |
+|---|---|---|
+| wheel | anywhere outside dialogs | Move the list selection one entry per step |
+| left click | an entry row | Select it and focus Entries |
+| left click | a day header or the Entries border | Focus Entries |
+| left click | Timer panel | Focus it (not while the filter line is open) |
+
+Clicks in a dialog, on the filter line, on the Summary panel, or on the bottom lines do
+nothing. With mouse reporting on, selecting text in the terminal takes `shift`-drag
+(`option`-drag on macOS), as in lazygit.
 
 ### Filter
 

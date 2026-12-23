@@ -48,6 +48,10 @@ clock.
 | `d` | Delete — same targeting as `e`; immediate, undoable for 5 seconds |
 | `u` | Undo the pending delete (nothing has been sent yet) |
 | `j`/`k`, arrows | Navigate |
+| `g`/`G`, `home`/`end` | First / last entry |
+| `ctrl+d`/`ctrl+u`, `pgdown`/`pgup` | Half a page down / up |
+| `]` / `[` | Next (older) day / start of this day, then the previous (newer) day |
+| mouse | Wheel moves the selection; click an entry to select it, a panel to focus it |
 | `/` | Filter the list as you type (description or project, every word); `enter` keeps it, `esc` clears it. Day totals and the Summary panel count only the matches |
 | `tab` | Switch panel focus |
 | `r` | Refresh |
