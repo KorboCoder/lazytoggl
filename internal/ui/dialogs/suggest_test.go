@@ -118,18 +118,11 @@ func TestSuggestKeys(t *testing.T) {
 	}, listProjects)
 	s.Filter("stand", 0)
 
-	// Nothing selected: enter and tab are the dialog's.
-	for _, k := range []string{"enter", "tab"} {
+	// Nothing selected: enter, tab, and up are the dialog's.
+	for _, k := range []string{"enter", "tab", "up", "ctrl+p"} {
 		if _, ok := s.Update(keyMsg(k)); ok {
 			t.Fatalf("%s with nothing selected was taken by the dropdown", k)
 		}
-	}
-	// up with nothing selected stays put, but is the dropdown's.
-	if _, ok := s.Update(keyMsg("up")); !ok {
-		t.Fatal("up was not taken while the dropdown shows")
-	}
-	if _, ok := s.Update(keyMsg("enter")); ok {
-		t.Fatal("up with nothing selected selected a row")
 	}
 	// down selects the first row; up from it deselects.
 	s.Update(keyMsg("down"))

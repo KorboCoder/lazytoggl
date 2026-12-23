@@ -9,7 +9,7 @@ project is created when the entry is saved.
 ## Requirements
 
 ### Requirement: Project row in the start dialog
-The start dialog SHALL show two rows: description, then project. `tab`/`down` and `shift+tab`/`up` SHALL move between them, except that while description suggestions show, `down` and `up` SHALL move in the suggestions instead. The project row SHALL show the chosen project's name, or `(none)`. Resuming an entry SHALL pre-fill its project. `enter` on the description row SHALL start the timer while no project dropdown is open and no suggestion is selected.
+The start dialog SHALL show two rows: description, then project. `tab`/`down` and `shift+tab`/`up` SHALL move between them, except that while description suggestions show, `down`, and `up` while a suggestion is selected, SHALL move in the suggestions instead. The project row SHALL show the chosen project's name, or `(none)`. Resuming an entry SHALL pre-fill its project. `enter` on the description row SHALL start the timer while no project dropdown is open and no suggestion is selected.
 
 #### Scenario: Resume shows the project
 - **WHEN** the user resumes an entry whose project is ACME

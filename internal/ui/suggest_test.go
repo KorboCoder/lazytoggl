@@ -50,6 +50,24 @@ func TestStartSuggestionUpFromTopDeselects(t *testing.T) {
 	wantRunning(t, d, "yest", 0)
 }
 
+// With nothing selected, up isn't the dropdown's: it moves rows as it
+// would without one, which closes the dropdown.
+func TestSuggestionUpWithNothingSelectedMovesRow(t *testing.T) {
+	d := newDriver(t)
+	d.keys("c", "stand")
+	d.dialogContains("suggestions")
+	d.key("up")
+	d.dialogLacks("suggestions")
+	d.dialogContains("> project")
+
+	d = newDriver(t)
+	d.keys("m", "stand")
+	d.dialogContains("suggestions")
+	d.key("up") // from the first row, up wraps to the last: project
+	d.dialogLacks("suggestions")
+	d.dialogContains("> project")
+}
+
 func TestStartSuggestionEscClosesOnlyDropdown(t *testing.T) {
 	d := newDriver(t)
 	d.keys("c", "stand", "esc")

@@ -116,7 +116,8 @@ func (s *descSuggest) Filter(text string, projectID int64) {
 }
 
 // Update handles a key while the dropdown is open, reporting whether it
-// took it. enter and tab are taken only with a row selected.
+// took it. enter, tab, and up are taken only with a row selected, so with
+// none they move rows or submit as without the dropdown.
 func (s *descSuggest) Update(k tea.KeyMsg) (PickResult, bool) {
 	if !s.Open() {
 		return PickEditing, false
@@ -125,7 +126,10 @@ func (s *descSuggest) Update(k tea.KeyMsg) (PickResult, bool) {
 	case "down", "ctrl+n":
 		s.sel = min(s.sel+1, len(s.shown)-1)
 	case "up", "ctrl+p":
-		s.sel = max(s.sel-1, -1)
+		if s.sel < 0 {
+			return PickEditing, false
+		}
+		s.sel--
 	case "enter", "tab":
 		if s.sel < 0 {
 			return PickEditing, false

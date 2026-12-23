@@ -167,7 +167,7 @@ While the filter line is open, keys edit it and no other key acts (`q`, `c`,
 
 | Key | Context | Action |
 |---|---|---|
-| `tab` / `shift+tab`, `down` / `up` | form | Move between description and project (while suggestions show, `down` / `up` move in them instead) |
+| `tab` / `shift+tab`, `down` / `up` | form | Move between description and project (while suggestions show, `down`, and `up` with one selected, move in them instead) |
 | `enter` | description | Start the timer (while no `@` dropdown is open and no suggestion is selected) |
 | `enter` | project row | Open the project picker; a pick returns focus to the description, so `enter` again starts |
 | `esc` | form | Cancel (while suggestions show, the first `esc` only closes them) |
@@ -185,7 +185,7 @@ it.
 
 | Key | Context | Action |
 |---|---|---|
-| `down` / `up` | description, suggestions showing | Move in the suggestions instead of between rows |
+| `down` / `up` | description, suggestions showing | Move in the suggestions instead of between rows (`up` only with one selected) |
 | `enter` | description | Log the entry (while no `@` dropdown is open and no suggestion is selected); 1 request, 2 with a `(new)` project |
 | `enter` | project row | Open the project picker; unlike the edit dialog, a pick returns focus to the description, so `enter` again logs |
 | `esc` | form | Cancel: closes at once if nothing changed from the defaults, otherwise asks `Discard this entry?` (while suggestions show, the first `esc` only closes them) |
@@ -201,7 +201,7 @@ has none.
 
 | Key | Context | Action |
 |---|---|---|
-| letters, `backspace` | description | Edit the text and refilter; nothing is selected, so `enter` and `tab` act as usual |
+| letters, `backspace` | description | Edit the text and refilter; nothing is selected, so `enter`, `tab`, and `up` act as usual |
 | `down` / `up`, `ctrl+n` / `ctrl+p` | suggestions | Move the selection; `up` from the first row selects nothing again |
 | `enter`, `tab` | suggestions, a row selected | Pick: set the description and project and close the list; focus stays on the description, so the next `enter` starts or logs |
 | `esc` | suggestions | Close them, keeping the text |
