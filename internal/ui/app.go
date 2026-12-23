@@ -583,6 +583,9 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	row, ok := m.entriesPanel.Selected(rows)
+	if ok && row.Kind == panels.RowGap {
+		return m.logGap(row)
+	}
 	if !ok || row.Kind != panels.RowEntry {
 		return m, nil
 	}
@@ -607,6 +610,15 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 	return m, textinput.Blink
 }
 
+// logGap opens the log dialog on a gap row's span: enter, o, and O agree.
+func (m Model) logGap(row panels.Row) (tea.Model, tea.Cmd) {
+	m.dialog = dialogs.NewLogAt(row.From, row.To, m.now, m.projectList(), m.entries)
+	return m, textinput.Blink
+}
+
+// gapHint is the status for e and d on a gap row, which has no entry.
+const gapHint = "untracked gap · enter logs it"
+
 // actionTarget is the entry e/d act on: whatever the Timer panel is showing
 // (running, else paused) when it's focused, otherwise the list selection.
 func (m *Model) actionTarget(rows []panels.Row) *toggl.TimeEntry {
@@ -620,9 +632,13 @@ func (m *Model) actionTarget(rows []panels.Row) *toggl.TimeEntry {
 		m.setStatus("no timer running", false)
 		return nil
 	}
-	if row, ok := m.entriesPanel.Selected(rows); ok && row.Kind == panels.RowEntry {
+	row, ok := m.entriesPanel.Selected(rows)
+	switch {
+	case ok && row.Kind == panels.RowEntry:
 		e := row.Entry
 		return &e
+	case ok && row.Kind == panels.RowGap:
+		m.setStatus(gapHint, false)
 	}
 	return nil
 }
@@ -640,6 +656,9 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 	}
 
 	row, ok := m.entriesPanel.Selected(rows)
+	if ok && row.Kind == panels.RowGap {
+		return m.logGap(row)
+	}
 	if !ok || row.Kind != panels.RowEntry {
 		return m, nil
 	}
@@ -694,8 +713,11 @@ func (m Model) View() string {
 		m.loading, m.focus == focusEntries, filter)
 	if entriesW < m.width {
 		day := m.now
-		if row, ok := m.entriesPanel.Selected(rows); ok && row.Kind == panels.RowEntry {
+		switch row, ok := m.entriesPanel.Selected(rows); {
+		case ok && row.Kind == panels.RowEntry:
 			day = row.Entry.Start
+		case ok && row.Kind == panels.RowGap:
+			day = row.From
 		}
 		// The summary counts what the list shows: under /acme, "ACME this week".
 		s := panels.Summarize(m.listed(), m.projects, day, m.now)
@@ -748,7 +770,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 	case msg.X < m.entriesWidth() && msg.Y < timerH+m.entriesHeight():
 		i, ok := m.entriesPanel.RowAt(rows, msg.Y-timerH, m.listRows())
-		if ok && rows[i].Kind == panels.RowEntry {
+		if ok && rows[i].Kind != panels.RowHeader {
 			m.entriesPanel.Cursor = i
 		} else if m.filtering {
 			return m, nil // the filter line, or the panel's border

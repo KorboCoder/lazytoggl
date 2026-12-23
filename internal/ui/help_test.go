@@ -63,7 +63,7 @@ func TestHelpLineContexts(t *testing.T) {
 	d := newDriver(t)
 	d.resize(130, 30)
 	wantHelpPrefix(t, d, "enter stop • space pause • c new entry")
-	d.key("j")
+	d.keys("j", "j")
 	wantHelpPrefix(t, d, "enter resume • space pause")
 
 	d.key("tab")
@@ -100,7 +100,7 @@ func helpContexts(t *testing.T) map[string]*driver {
 	applied := newDriver(t)
 	applied.keys("/", "stand", "enter")
 	pending := newDriver(t)
-	pending.keys("j", "d")
+	pending.keys("j", "j", "d")
 	return map[string]*driver{"entries": newDriver(t), "timer": timer, "typing a filter": typing,
 		"filter applied": applied, "delete pending": pending}
 }
@@ -193,7 +193,7 @@ func TestHelpPopupShortTerminal(t *testing.T) {
 	}
 	d.dialogContains("j/k scroll")
 	before := d.m.dialog.View()
-	d.key("j")
+	d.keys("j", "j")
 	if d.m.dialog.View() == before {
 		t.Fatal("j didn't scroll the help popup")
 	}

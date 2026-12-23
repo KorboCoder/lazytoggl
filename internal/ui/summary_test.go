@@ -50,7 +50,7 @@ func TestSummaryPanelShowsWhenWide(t *testing.T) {
 func TestSummaryFollowsCursorDay(t *testing.T) {
 	d := newDriver(t)
 	d.resize(140, 30)
-	d.keys("down", "down") // past today's finished entry onto yesterday's
+	d.key("]") // onto yesterday's entry
 	right := strings.Join(columnsOf(d.m.View(), 140-panels.SummaryWidth), "\n")
 	if !strings.Contains(right, "Yesterday · Mon, Jul 13") || !strings.Contains(right, "Internal") {
 		t.Fatalf("summary didn't follow the cursor to yesterday:\n%s", right)

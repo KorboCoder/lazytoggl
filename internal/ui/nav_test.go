@@ -20,13 +20,13 @@ func burst(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: [
 
 func TestBurstOfKeysActsAsEachKey(t *testing.T) {
 	d := newDriver(t)
-	d.press(burst("jj")) // running ID1 -> Standup -> Yesterday task
+	d.press(burst("jjj")) // running ID1 -> gap row -> Standup -> Yesterday task
 	if id, _ := d.m.selectedID(); id != 3 {
-		t.Fatalf("selected = %d after a \"jj\" burst, want 3 (two moves down)", id)
+		t.Fatalf("selected = %d after a \"jjj\" burst, want 3 (three moves down)", id)
 	}
-	d.press(burst("kk"))
+	d.press(burst("kkk"))
 	if id, _ := d.m.selectedID(); id != 1 {
-		t.Fatalf("selected = %d after a \"kk\" burst, want 1", id)
+		t.Fatalf("selected = %d after a \"kkk\" burst, want 1", id)
 	}
 
 	// A held key, and a mix of navigation keys, act as the same keys
@@ -98,8 +98,9 @@ func (d *driver) wantSelected(id int64) {
 	}
 }
 
-// manyEntries is 4 days of 10 entries each, IDs 100+ newest first: rows
-// are a header every 11 rows, so the list scrolls at 100×30 (23 rows fit).
+// manyEntries is 4 days of 10 back-to-back entries each (so no gap rows),
+// IDs 100+ newest first: rows are a header every 11 rows, so the list
+// scrolls at 100×30 (23 rows fit).
 func manyEntries() []toggl.TimeEntry {
 	var out []toggl.TimeEntry
 	id := int64(100)
@@ -111,7 +112,7 @@ func manyEntries() []toggl.TimeEntry {
 		for i := 0; i < 10; i++ {
 			start := end.Add(-time.Duration(i+1) * 20 * time.Minute)
 			out = append(out, toggl.TimeEntry{ID: id, WorkspaceID: 1, Description: fmt.Sprintf("task %d", id),
-				Start: start, Stop: start.Add(10 * time.Minute), Duration: 600})
+				Start: start, Stop: start.Add(20 * time.Minute), Duration: 1200})
 			id++
 		}
 	}
@@ -214,14 +215,14 @@ func (d *driver) click(x, y int) { d.t.Helper(); d.mouse(x, y, tea.MouseButtonLe
 func TestClickSelectsEntry(t *testing.T) {
 	d := newDriver(t)
 	d.key("tab")
-	d.click(10, listTop+4) // row 4: "Yesterday task"
+	d.click(10, listTop+5) // row 5: "Yesterday task"
 	d.wantSelected(3)
 	if d.m.focus != focusEntries {
 		t.Fatal("clicking an entry didn't focus the Entries panel")
 	}
 
 	d.key("tab")
-	d.click(10, listTop+3) // the Yesterday header: focus only
+	d.click(10, listTop+4) // the Yesterday header: focus only
 	d.wantSelected(3)
 	if d.m.focus != focusEntries {
 		t.Fatal("clicking a header didn't focus the Entries panel")
@@ -239,6 +240,8 @@ func TestClickTimerFocuses(t *testing.T) {
 
 func TestWheelMovesSelection(t *testing.T) {
 	d := newDriver(t)
+	d.mouse(10, listTop, tea.MouseButtonWheelDown)
+	d.wantGapSelected()
 	d.mouse(10, listTop, tea.MouseButtonWheelDown)
 	d.wantSelected(2)
 	d.mouse(10, listTop, tea.MouseButtonWheelDown)
@@ -313,7 +316,7 @@ func TestClickWhileFiltering(t *testing.T) {
 		t.Fatalf("filtering=%v focus=%d after clicks on the filter line and Timer", d.m.filtering, d.m.focus)
 	}
 	d.wantSelected(1)
-	d.click(10, listTop+2) // a row still selects, as up / down do
+	d.click(10, listTop+3) // a row still selects, as up / down do
 	d.wantSelected(2)
 	if !d.m.filtering {
 		t.Fatal("clicking a row closed the filter line")

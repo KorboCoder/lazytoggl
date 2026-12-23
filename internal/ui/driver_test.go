@@ -195,7 +195,7 @@ func (d *driver) dialogContains(want string) {
 
 func TestResumePrefillsAndStarts(t *testing.T) {
 	d := newDriver(t)
-	d.key("j") // running ID1 -> finished ID2 ("Standup")
+	d.keys("j", "j") // running ID1 -> finished ID2 ("Standup")
 	d.key("enter")
 
 	if _, ok := d.m.dialog.(*dialogs.Start); !ok {
@@ -310,7 +310,7 @@ func TestSpaceNoOpWhenIdle(t *testing.T) {
 
 func TestTimerFocusActsOnRunningEntry(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "tab") // select "Standup" in the list, then focus the Timer panel
+	d.keys("j", "j", "tab") // select "Standup" in the list, then focus the Timer panel
 
 	// e edits the running entry, not the list selection.
 	d.key("e")

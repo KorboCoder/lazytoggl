@@ -25,7 +25,7 @@ func testRows(now time.Time) []Row {
 		fin(3, now.AddDate(0, 0, -1), time.Hour),
 		fin(4, now.AddDate(0, 0, -5), 45*time.Minute),
 	}
-	return BuildRows(entries, now)
+	return BuildRows(entries, now, nil)
 }
 
 func TestBuildRows(t *testing.T) {
@@ -102,7 +102,7 @@ func TestClampSnapsToSelectable(t *testing.T) {
 	}
 
 	p.Cursor = 3
-	p.Clamp(BuildRows(nil, now)) // list shrank to nothing
+	p.Clamp(BuildRows(nil, now, nil)) // list shrank to nothing
 	if p.Cursor != 0 {
 		t.Fatalf("clamp on shrink: cursor = %d, want 0", p.Cursor)
 	}
@@ -134,7 +134,7 @@ var viewProjects = map[int64]toggl.Project{
 func renderList(t *testing.T, entries []toggl.TimeEntry, width int) []string {
 	t.Helper()
 	var p Entries
-	view := p.View(BuildRows(entries, viewNow), viewProjects, viewNow, width, 20, false, true, ListFilter{})
+	view := p.View(BuildRows(entries, viewNow, nil), viewProjects, viewNow, width, 20, false, true, ListFilter{})
 	lines := strings.Split(ansi.Strip(view), "\n")
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w != width {
@@ -309,7 +309,7 @@ func TestHeaderShowsDateAndAlignedTotal(t *testing.T) {
 func renderFiltered(t *testing.T, entries []toggl.TimeEntry, f ListFilter, width, height int) []string {
 	t.Helper()
 	var p Entries
-	view := p.View(BuildRows(entries, viewNow), viewProjects, viewNow, width, height, false, true, f)
+	view := p.View(BuildRows(entries, viewNow, nil), viewProjects, viewNow, width, height, false, true, f)
 	lines := strings.Split(ansi.Strip(view), "\n")
 	if len(lines) != height {
 		t.Fatalf("panel is %d lines, want %d", len(lines), height)
@@ -415,7 +415,7 @@ func longRows(now time.Time, n int) []Row {
 		e.Description = fmt.Sprintf("entry %02d", i)
 		entries = append(entries, e)
 	}
-	return BuildRows(entries, now)
+	return BuildRows(entries, now, nil)
 }
 
 // topRow renders the panel and returns its first content line.

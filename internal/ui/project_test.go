@@ -16,7 +16,7 @@ import (
 
 func TestStartDialogShowsResumedProject(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "enter") // resume ID3
+	d.keys("]", "enter") // resume ID3
 	d.dialogContains("Resume entry")
 	d.dialogContains("project")
 	d.dialogContains("Internal")
@@ -51,7 +51,7 @@ func TestStartPickProjectFromRow(t *testing.T) {
 // esc in the row's picker picks nothing, so focus stays on the project row.
 func TestStartPickerEscKeepsProjectRow(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "enter") // resume ID3, on Internal
+	d.keys("]", "enter") // resume ID3, on Internal
 	d.keys("tab", "enter", "down", "esc")
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
@@ -201,7 +201,7 @@ func TestEditAtEscDoesNotOpenReview(t *testing.T) {
 func openEditID2(t *testing.T) *driver {
 	t.Helper()
 	d := newDriver(t)
-	d.keys("j", "e")
+	d.keys("j", "j", "e")
 	d.dialogContains("Standup")
 	return d
 }

@@ -119,12 +119,13 @@ func (m Model) entriesHelp() []key.Binding {
 	var items []key.Binding
 	row, ok := m.entriesPanel.Selected(m.rows())
 	onEntry := ok && row.Kind == panels.RowEntry
-	if onEntry {
-		enter := describe(k.Enter, "resume")
-		if row.Entry.Running() {
-			enter = describe(k.Enter, "stop")
-		}
-		items = append(items, enter)
+	switch {
+	case onEntry && row.Entry.Running():
+		items = append(items, describe(k.Enter, "stop"))
+	case onEntry:
+		items = append(items, describe(k.Enter, "resume"))
+	case ok && row.Kind == panels.RowGap:
+		items = append(items, describe(k.Enter, "log gap"))
 	}
 	items = append(items, m.spaceHelp()...)
 	items = append(items, k.Create, k.Log)
@@ -148,7 +149,7 @@ func (k keyMap) helpSections() []dialogs.HelpSection {
 			describe(k.Delete, "delete the running or paused entry"),
 		}},
 		{Title: "Entries", Keys: []key.Binding{
-			describe(k.Enter, "resume; stop the running entry"),
+			describe(k.Enter, "resume; stop the running entry; log a gap"),
 			k.Edit, describe(k.Delete, "delete (u undoes for 5s)"), k.Undo,
 			k.GapBelow, k.GapAbove, k.Filter, k.ClearFilter,
 		}},

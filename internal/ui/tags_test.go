@@ -149,7 +149,7 @@ func TestStartChecklistEnterCreatesTypedTag(t *testing.T) {
 
 func TestResumeCarriesTags(t *testing.T) {
 	d, r := newRecordingDriver(t)
-	d.keys("j", "j", "enter") // ID3
+	d.keys("]", "enter") // ID3
 	d.dialogContains("tags       #bug #deep-work")
 	d.key("enter")
 	wantStarted(t, r, "Yesterday task", "bug", "deep-work")

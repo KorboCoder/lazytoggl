@@ -93,7 +93,7 @@ func TestStartSuggestionTabMovesRow(t *testing.T) {
 
 func TestResumeShowsNoSuggestionsUntilTyping(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "enter") // resume Yesterday task, on Internal
+	d.keys("]", "enter") // resume Yesterday task, on Internal
 	d.dialogContains("Resume entry")
 	d.dialogLacks("suggestions")
 	d.key("backspace")
@@ -149,7 +149,7 @@ func TestLogSuggestionEscThenDiscardPrompt(t *testing.T) {
 
 func TestEditShowsNoSuggestions(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "e", "ctrl+u", "stand")
+	d.keys("]", "e", "ctrl+u", "stand")
 	d.dialogContains("Edit entry")
 	d.dialogLacks("suggestions")
 }

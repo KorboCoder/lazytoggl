@@ -16,30 +16,37 @@ type RowKind int
 const (
 	RowHeader RowKind = iota
 	RowEntry
+	RowGap // untracked time between two entries of one day
 )
 
 // Row is one line of the entries list. The list is heterogeneous — day
-// headers and entries — so the cursor skips non-selectable rows.
+// headers, entries, and gaps — so the cursor skips non-selectable rows.
 type Row struct {
-	Kind  RowKind
-	Entry toggl.TimeEntry
-	Label string        // header text, e.g. "Today"
-	Date  string        // header date beside a relative Label, e.g. "Tue, Jul 14"; "" when Label is the date
-	Total time.Duration // header day total
+	Kind     RowKind
+	Entry    toggl.TimeEntry
+	Label    string        // header text, e.g. "Today"
+	Date     string        // header date beside a relative Label, e.g. "Tue, Jul 14"; "" when Label is the date
+	Total    time.Duration // header day total
+	From, To time.Time     // a gap row's untracked span
 }
 
 func (r Row) selectable() bool { return r.Kind != RowHeader }
 
+// GapFunc is the untracked gap the list shows between above and below,
+// consecutive entries of one day, if any.
+type GapFunc func(above, below toggl.TimeEntry) (from, to time.Time, ok bool)
+
 // BuildRows flattens entries (newest-first) into list rows: a header per day
-// with that day's total, then the day's entries.
-func BuildRows(entries []toggl.TimeEntry, now time.Time) []Row {
+// with that day's total, then the day's entries, with a gap row wherever gap
+// reports one between two of them. A nil gap adds no gap rows.
+func BuildRows(entries []toggl.TimeEntry, now time.Time, gap GapFunc) []Row {
 	var rows []Row
 	totals := map[string]time.Duration{}
 	for _, e := range entries {
 		totals[dayKey(e.Start)] += e.Elapsed(now)
 	}
 	var curDay string
-	for _, e := range entries {
+	for i, e := range entries {
 		k := dayKey(e.Start)
 		if k != curDay {
 			curDay = k
@@ -48,6 +55,10 @@ func BuildRows(entries []toggl.TimeEntry, now time.Time) []Row {
 				date = ""
 			}
 			rows = append(rows, Row{Kind: RowHeader, Label: label, Date: date, Total: totals[k]})
+		} else if gap != nil {
+			if from, to, ok := gap(entries[i-1], e); ok {
+				rows = append(rows, Row{Kind: RowGap, From: from, To: to})
+			}
 		}
 		rows = append(rows, Row{Kind: RowEntry, Entry: e})
 	}
@@ -378,6 +389,9 @@ func (c columns) render(r Row, selected bool, projects map[int64]toggl.Project, 
 	if selected {
 		cursor = theme.CursorStyle.Render("> ")
 	}
+	if r.Kind == RowGap {
+		return cursor + theme.Pad(gutterW) + c.gap(r)
+	}
 	e := r.Entry
 	text := lipgloss.NewStyle()
 	run := theme.Pad(gutterW)
@@ -417,4 +431,42 @@ func (c columns) render(r Row, selected bool, projects map[int64]toggl.Project, 
 // drops the date, then truncates the label; the total always stays.
 func (c columns) header(r Row) string {
 	return theme.Pad(gutterW) + headerLine(r.Label, theme.FormatTotal(r.Total), c.inner-gutterW, r.Date)
+}
+
+// gapIndent sets a gap row's label in from the descriptions, so it reads
+// as a note on the day rather than an entry.
+const gapIndent = 2
+
+// gap renders a gap row after the gutters: "┄ 45m untracked" indented in
+// the description column and the span in the range column, the duration
+// column left empty for tracked time. The description column always holds
+// the label (minDescW). Without a range column the span
+// follows the label while it fits; then it drops, then " untracked".
+func (c columns) gap(r Row) string {
+	length := theme.FormatTotal(r.To.Sub(r.From))
+	span := r.From.Local().Format("15:04") + "–" + r.To.Local().Format("15:04")
+	faint, muted := theme.FaintStyle, theme.MutedStyle
+	label := "┄ " + length + " untracked"
+	styled := faint.Render("┄ ") + muted.Render(length) + faint.Render(" untracked")
+	indent := theme.Pad(gapIndent)
+
+	if c.rng > 0 {
+		w := c.desc - gapIndent
+		if c.proj > 0 {
+			w += gapW + c.proj
+		}
+		return indent + cell(label, styled, w) + theme.Pad(gapW) + faint.Render(span)
+	}
+
+	room := c.inner - 2*gutterW - gapIndent
+	short := "┄ " + length
+	switch {
+	case lipgloss.Width(label+"  "+span) <= room:
+		return indent + styled + faint.Render("  "+span)
+	case lipgloss.Width(label) <= room:
+		return indent + styled
+	case lipgloss.Width(short) <= room:
+		return indent + faint.Render("┄ ") + muted.Render(length)
+	}
+	return indent + faint.Render(theme.Truncate(short, room))
 }

@@ -76,7 +76,14 @@ func (m Model) listed() []toggl.TimeEntry { return filterEntries(m.entries, m.qu
 
 // rows is the list's rows. The view and every handler build them here, so
 // the cursor always indexes what is on screen and never a hidden entry.
-func (m Model) rows() []panels.Row { return panels.BuildRows(m.listed(), m.now) }
+// Gap rows show only unfiltered: a gap between two listed entries may be
+// covered by a hidden one.
+func (m Model) rows() []panels.Row {
+	if m.query() != "" {
+		return panels.BuildRows(m.listed(), m.now, nil)
+	}
+	return panels.BuildRows(m.entries, m.now, listGap(m.entries, m.now))
+}
 
 // selectedID is the ID of the entry under the cursor, if there is one.
 func (m Model) selectedID() (int64, bool) {

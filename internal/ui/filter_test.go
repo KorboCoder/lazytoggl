@@ -165,7 +165,7 @@ func TestFilterCtrlCQuits(t *testing.T) {
 func TestFilterArrowsMoveSelection(t *testing.T) {
 	d := newDriver(t)
 	d.key("/")
-	d.key("down")
+	d.keys("down", "down") // over the gap row, which shows while the filter is empty
 	if id := selectedID(t, d); id != 2 {
 		t.Fatalf("selected %d after down, want 2", id)
 	}

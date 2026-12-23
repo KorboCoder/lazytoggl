@@ -57,6 +57,12 @@ func TestViewFitsTerminal(t *testing.T) {
 	states := map[string]func(*testing.T) *driver{
 		"fixtures": newDriver,
 		"long":     longDriver,
+		"gap row selected": func(t *testing.T) *driver {
+			d := newDriver(t)
+			d.key("j")
+			d.wantGapSelected()
+			return d
+		},
 		"long, filter typed": func(t *testing.T) *driver {
 			d := longDriver(t)
 			d.key("/")

@@ -18,10 +18,13 @@ var (
 	Amber  = lipgloss.AdaptiveColor{Light: "#B8860B", Dark: "#E0A030"}
 	Red    = lipgloss.AdaptiveColor{Light: "#C0392B", Dark: "#E06C60"}
 	Muted  = lipgloss.AdaptiveColor{Light: "#9E9E9E", Dark: "#6B6B6B"}
+	// Faint is dimmer than Muted, for annotations such as the list's gap rows.
+	Faint = lipgloss.AdaptiveColor{Light: "#BDBDBD", Dark: "#4E4E4E"}
 )
 
 var (
 	MutedStyle   = lipgloss.NewStyle().Foreground(Muted)
+	FaintStyle   = lipgloss.NewStyle().Foreground(Faint)
 	HeaderStyle  = lipgloss.NewStyle().Foreground(Muted).Bold(true)
 	RunningStyle = lipgloss.NewStyle().Foreground(Green).Bold(true)
 	PausedStyle  = lipgloss.NewStyle().Foreground(Amber).Bold(true)

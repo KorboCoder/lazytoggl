@@ -137,7 +137,7 @@ func TestQuotaDroppedForUndoHint(t *testing.T) {
 			d.m.entries[i].Description = "Quarterly roadmap review with the design team"
 		}
 	}
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	line := statusLine(d)
 	if !strings.Contains(line, "u undo (5s)") || strings.Contains(line, "req left") || lipgloss.Width(line) > 60 {
 		t.Fatalf("status line (%d cols) = %q, want \"u undo (5s)\" within 60 and no quota", lipgloss.Width(line), line)
@@ -159,7 +159,7 @@ func TestQuotaDroppedForLongStatus(t *testing.T) {
 func TestQuotaBesideUndoHint(t *testing.T) {
 	d, s := newQuotaDriver(t, 120)
 	setQuota(d, s, 4, 41*time.Minute)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	line := statusLine(d)
 	if !strings.Contains(line, `deleted "Yesterday task" · u undo (5s)`) ||
 		!strings.HasSuffix(line, "4 req left · resets 41m") {

@@ -15,7 +15,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
-	"github.com/KorboCoder/lazytoggl/internal/ui/panels"
 )
 
 // view is the whole screen, status line included.
@@ -65,7 +64,7 @@ func runSkippingTicks(d *driver, cmd tea.Cmd) {
 
 func TestDeleteHidesAtOnce(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d") // ID3
+	d.keys("]", "d") // ID3
 	if d.m.dialog != nil {
 		t.Fatal("d opened a dialog; it should delete at once")
 	}
@@ -96,13 +95,13 @@ func TestDeleteEmptyDescription(t *testing.T) {
 			d.m.entries[i].Description = ""
 		}
 	}
-	d.keys("j", "d")
+	d.keys("j", "j", "d")
 	wantView(t, d, `deleted "(no description)" · u undo`)
 }
 
 func TestDeleteThenUndo(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	tickAt(d, 2)
 	d.key("u")
 	if _, ok := d.entryByID(3); !ok {
@@ -145,14 +144,14 @@ func TestUndoWithNothingPending(t *testing.T) {
 
 func TestDeleteCountsDown(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	tickAt(d, 2)
 	wantView(t, d, "u undo (3s)")
 }
 
 func TestDeleteSentAfterGrace(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	tickAt(d, 4)
 	if n := d.mock.Calls("Delete"); n != 0 {
 		t.Fatalf("Delete calls at 4s = %d, want 0", n)
@@ -170,12 +169,12 @@ func TestDeleteSentAfterGrace(t *testing.T) {
 
 // selectEntry puts the list cursor on entry id.
 func selectEntry(d *driver, id int64) {
-	d.m.entriesPanel.SelectID(panels.BuildRows(d.m.entries, d.m.now), id)
+	d.m.entriesPanel.SelectID(d.m.rows(), id)
 }
 
 func TestSecondDeleteCommitsFirst(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "d") // Standup pending
+	d.keys("j", "j", "d") // Standup pending
 	selectEntry(d, 3)
 	d.key("d") // Yesterday task: Standup is sent now
 	if n := d.mock.Calls("Delete"); n != 1 {
@@ -200,7 +199,7 @@ func (failingDeleteService) Delete(ctx context.Context, id int64) error {
 func TestDeleteFailureRestores(t *testing.T) {
 	mock := toggl.NewMock()
 	d := newDriverWith(t, failingDeleteService{mock}, mock)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	tickAt(d, 5)
 	if _, ok := d.entryByID(3); !ok {
 		t.Fatal("a failed delete did not bring the entry back")
@@ -212,7 +211,7 @@ func TestDeleteFailureRestores(t *testing.T) {
 
 func TestRefreshKeepsPendingHidden(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	d.feed(dataLoadedMsg{entries: fixtureEntries()}) // Toggl still has it
 	if _, ok := d.entryByID(3); ok {
 		t.Fatal("refresh brought back a pending delete")
@@ -225,7 +224,7 @@ func TestRefreshKeepsPendingHidden(t *testing.T) {
 
 func TestRefreshKeepsInFlightDeleteHidden(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, _ := d.m.Update(tickMsg(fixedNow.Add(5 * time.Second))) // sent, not yet answered
 	d.m = mm.(Model)
 	d.feed(dataLoadedMsg{entries: fixtureEntries()})
@@ -254,7 +253,7 @@ func TestQuitSendsPendingDelete(t *testing.T) {
 		{Type: tea.KeyCtrlC},
 	} {
 		d := newDriver(t)
-		d.keys("j", "j", "d")
+		d.keys("]", "d")
 		mm, cmd := d.m.Update(quit)
 		d.m = mm.(Model)
 		if cmd == nil {
@@ -275,7 +274,7 @@ func TestQuitSendsPendingDelete(t *testing.T) {
 // ctrl+c with a dialog open also sends the pending delete first.
 func TestCtrlCInDialogSendsPendingDelete(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d", "c") // a start dialog is open
+	d.keys("]", "d", "c") // a start dialog is open
 	mm, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	d.m = mm.(Model)
 	if cmd == nil {
@@ -290,7 +289,7 @@ func TestCtrlCInDialogSendsPendingDelete(t *testing.T) {
 func TestQuitAfterFailedDeleteStillQuits(t *testing.T) {
 	mock := toggl.NewMock()
 	d := newDriverWith(t, failingDeleteService{mock}, mock)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	d.m = mm.(Model)
 	mm, cmd = d.m.Update(cmd())
@@ -307,7 +306,7 @@ func TestQuitWithoutPendingIsImmediate(t *testing.T) {
 	if _, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); !isQuit(cmd) {
 		t.Fatal("q with nothing pending did not quit at once")
 	}
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, _ := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	d.m = mm.(Model)
 	if _, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); !isQuit(cmd) {
@@ -318,7 +317,7 @@ func TestQuitWithoutPendingIsImmediate(t *testing.T) {
 // Another action during the grace period doesn't hide the undo hint.
 func TestUndoHintSurvivesOtherStatus(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d", "c", "fresh", "enter") // start a timer within the grace period
+	d.keys("]", "d", "c", "fresh", "enter") // start a timer within the grace period
 	if d.m.status != "timer started" {
 		t.Fatalf("status = %q, want the start's status", d.m.status)
 	}
@@ -390,7 +389,7 @@ func TestUndoHintFitsNarrowTerminal(t *testing.T) {
 			d.m.entries[i].Description = "Quarterly roadmap review with the design team and stakeholders"
 		}
 	}
-	d.keys("j", "j", "d", "c", "fresh", "enter")
+	d.keys("]", "d", "c", "fresh", "enter")
 	var status string
 	for _, line := range strings.Split(view(d), "\n") {
 		if strings.Contains(line, "deleted") {
@@ -406,7 +405,7 @@ func TestUndoHintFitsNarrowTerminal(t *testing.T) {
 // dropped, and no dialog stays open over the quitting status.
 func TestQuittingIgnoresOtherKeys(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}) // ID3 in flight
 	d.m = mm.(Model)
 	reply := cmd()
@@ -421,7 +420,7 @@ func TestQuittingIgnoresOtherKeys(t *testing.T) {
 
 func TestCtrlCClosesDialogWhileQuitting(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d", "c")
+	d.keys("]", "d", "c")
 	mm, _ := d.m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	d.m = mm.(Model)
 	if d.m.dialog != nil {
@@ -433,7 +432,7 @@ func TestCtrlCClosesDialogWhileQuitting(t *testing.T) {
 // The quitting status stays while more deletes are in flight.
 func TestQuittingStatusSurvivesAnswers(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, _ := d.m.Update(tickMsg(fixedNow.Add(5 * time.Second))) // ID3 in flight
 	d.m = mm.(Model)
 	selectEntry(d, 2)
@@ -449,7 +448,7 @@ func TestQuittingStatusSurvivesAnswers(t *testing.T) {
 func TestFailedDeleteOnQuitIsReported(t *testing.T) {
 	mock := toggl.NewMock()
 	d := newDriverWith(t, failingDeleteService{mock}, mock)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	mm, cmd := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	d.m = mm.(Model)
 	mm, _ = d.m.Update(cmd())
@@ -462,7 +461,7 @@ func TestFailedDeleteOnQuitIsReported(t *testing.T) {
 // Undo restores the entry as the latest refresh returned it.
 func TestUndoAfterRefreshRestoresFreshCopy(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	fresh := fixtureEntries()
 	for i := range fresh {
 		if fresh[i].ID == 3 {
@@ -492,7 +491,7 @@ func lipglossWidth(s string) int { return lipgloss.Width(s) }
 // it may not have reached Toggl.
 func TestQuitNowReportsUnansweredDelete(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "d")
+	d.keys("]", "d")
 	for range 2 {
 		mm, _ := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 		d.m = mm.(Model)

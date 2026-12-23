@@ -205,7 +205,7 @@ func TestLogKeepsTimerRunning(t *testing.T) {
 func headerAbove(t *testing.T, d *driver, id int64) string {
 	t.Helper()
 	header := ""
-	for _, r := range panels.BuildRows(d.m.entries, d.m.now) {
+	for _, r := range d.m.rows() {
 		if r.Kind == panels.RowHeader {
 			header = r.Label
 		} else if r.Entry.ID == id {
@@ -306,7 +306,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 
 func TestGapBelowKeyOpensOnGap(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "o") // ID2, the first entry today
+	d.keys("j", "j", "o") // ID2, the first entry today
 	d.dialogContains("Log entry")
 	d.dialogContains("Tue 14 Jul 09:30")
 	d.dialogContains("Tue 14 Jul 10:00")
@@ -314,7 +314,7 @@ func TestGapBelowKeyOpensOnGap(t *testing.T) {
 
 func TestGapAboveKeyOpensUpToTimer(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "O")
+	d.keys("j", "j", "O")
 	d.dialogContains("Tue 14 Jul 10:15")
 	d.dialogContains("Tue 14 Jul 11:50")
 	d.dialogContains("01:35")
@@ -329,14 +329,14 @@ func TestGapBelowRunningEntry(t *testing.T) {
 
 func TestGapAbovePastDay(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "O") // ID3, yesterday's last entry
+	d.keys("]", "O") // ID3, yesterday's last entry
 	d.dialogContains("Mon 13 Jul 13:00")
 	d.dialogContains("Mon 13 Jul 13:30")
 }
 
 func TestGapLogFillsItAndKeepsTimer(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "O", "gap", "enter")
+	d.keys("j", "j", "O", "gap", "enter")
 	e := loggedEntry(t, d, "gap")
 	if !e.Start.Equal(time.Date(2026, 7, 14, 10, 15, 0, 0, time.Local)) || !e.Stop.Equal(time.Date(2026, 7, 14, 11, 50, 0, 0, time.Local)) {
 		t.Fatalf("logged %s-%s, want 10:15-11:50", e.Start.Format("15:04"), e.Stop.Format("15:04"))

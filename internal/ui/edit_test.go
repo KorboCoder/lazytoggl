@@ -17,7 +17,7 @@ import (
 func openEditID3(t *testing.T) *driver {
 	t.Helper()
 	d := newDriver(t)
-	d.keys("j", "j", "e")
+	d.keys("]", "e")
 	d.dialogContains("Edit entry")
 	return d
 }
@@ -252,7 +252,7 @@ func openEditID3WithSeconds(t *testing.T) *driver {
 			d.m.entries[i].Start = d.m.entries[i].Start.Add(17 * time.Second)
 		}
 	}
-	d.keys("j", "j", "e")
+	d.keys("]", "e")
 	d.dialogContains("Edit entry")
 	return d
 }
@@ -317,7 +317,7 @@ func openEditID3Shifted(t *testing.T, startSec, stopSec int) *driver {
 			d.m.entries[i].Stop = d.m.entries[i].Stop.Add(time.Duration(stopSec) * time.Second)
 		}
 	}
-	d.keys("j", "j", "e")
+	d.keys("]", "e")
 	d.dialogContains("Edit entry")
 	return d
 }
@@ -361,7 +361,7 @@ func TestEditSurroundingWhitespaceIsNotAChange(t *testing.T) {
 			d.m.entries[i].Description = "Yesterday task "
 		}
 	}
-	d.keys("j", "j", "e", "esc")
+	d.keys("]", "e", "esc")
 	if d.m.dialog != nil {
 		t.Fatalf("untouched description with trailing space counted as a change:\n%s", d.m.dialog.View())
 	}
@@ -374,7 +374,7 @@ func TestEditSavingOtherFieldsKeepsDescriptionVerbatim(t *testing.T) {
 			d.m.entries[i].Description = "Yesterday task "
 		}
 	}
-	d.keys("j", "j", "e")
+	d.keys("]", "e")
 	setRow(d, 1, "1130")
 	d.keys("esc")
 	d.dialogLacks("description")
@@ -469,7 +469,7 @@ func openEditID3At(t *testing.T, start, stop time.Time) *driver {
 			d.m.entries[i].Duration = int64(stop.Sub(start).Seconds())
 		}
 	}
-	d.keys("j", "j", "e")
+	d.keys("]", "e")
 	d.dialogContains("Edit entry")
 	return d
 }
@@ -652,7 +652,7 @@ func TestEditReviewNoFlagInsideList(t *testing.T) {
 
 // listed returns the entries list as day labels and entry IDs, in order.
 func listed(d *driver) (headers []string, ids []int64) {
-	for _, r := range panels.BuildRows(d.m.entries, d.m.now) {
+	for _, r := range d.m.rows() {
 		if r.Kind == panels.RowHeader {
 			headers = append(headers, r.Label)
 		} else {
@@ -664,7 +664,7 @@ func listed(d *driver) (headers []string, ids []int64) {
 
 func TestEditMovedEntryListedUnderItsNewDay(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "e") // ID2, today 10:00
+	d.keys("j", "j", "e") // ID2, today 10:00
 	stepStartDate(d, -2)
 	d.keys("esc", "y")
 	headers, ids := listed(d)
@@ -679,7 +679,7 @@ func TestEditMovedEntryListedUnderItsNewDay(t *testing.T) {
 
 func TestEditReorderWithinDay(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "e") // ID2, today 10:00–10:15; ID1 runs since 11:50
+	d.keys("j", "j", "e") // ID2, today 10:00–10:15; ID1 runs since 11:50
 	d.keys("tab", "tab", "enter", "1", "1", "5", "8", "enter")
 	d.keys("shift+tab", "enter", "1", "1", "5", "5", "enter")
 	d.keys("esc", "y")
@@ -696,7 +696,7 @@ func TestEditReorderWithinDay(t *testing.T) {
 // wantSelected asserts the list cursor is on entry id.
 func wantSelected(t *testing.T, d *driver, id int64) {
 	t.Helper()
-	r, ok := d.m.entriesPanel.Selected(panels.BuildRows(d.m.entries, d.m.now))
+	r, ok := d.m.entriesPanel.Selected(d.m.rows())
 	if !ok || r.Kind != panels.RowEntry || r.Entry.ID != id {
 		t.Fatalf("selected = %+v, want entry %d", r, id)
 	}

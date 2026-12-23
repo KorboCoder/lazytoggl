@@ -22,6 +22,10 @@
    `Yesterday` with the date beside them (`Today · Wed, Dec 23`), older days by date,
    and the day total right-aligned under the durations. On narrow terminals the range
    drops first, then the project, so the description keeps at least 22 columns.
+   Untracked time of 5 minutes or more between two entries of one day shows as a muted
+   gap row (`┄ 1h 35m untracked` with its range under the ranges), the same gap `o`
+   opens on the entry above it; `enter` on it logs into it. Gap rows hide under a
+   filter, and day totals count entries only.
 7. **Resume** — select a past entry and start a new entry pre-filled with its
    description/project/tags. Typing a description in the start or log dialog also
    suggests past entries, as in the Toggl app: distinct description + project pairs
@@ -102,17 +106,18 @@ toggles, `enter` acts on the selection.
 |---|---|---|
 | `c` | anywhere | Create: open an empty start dialog |
 | `m` | anywhere | Log a finished entry (Toggl's manual mode): open the log-entry dialog on the last 30 minutes |
-| `o` / `O` | entries list | Log into the gap below (earlier) / above (later) the selected entry, like vim's open-line: the log-entry dialog opens on the exact gap between it and its neighbour that day. No gap → a status line instead |
+| `o` / `O` | entries list | Log into the gap below (earlier) / above (later) the selected entry, like vim's open-line: the log-entry dialog opens on the exact gap between it and its neighbour that day. No gap → a status line instead. On a gap row, both open on that gap |
 | `space` | anywhere | Pause/resume: toggles whatever the Timer panel already shows. Running → stops it via the API but keeps it **pinned** to the panel (⏸, frozen clock) instead of clearing to idle. Paused → continues it (Toggl has no true pause — resume starts a new entry copying the paused one, like the desktop app's "continue" button). Idle (nothing running or paused) → **no-op**; it never reaches into history to resume something on its own |
 | `enter` | on a past entry | Open start dialog **pre-filled** from that entry (resume); `enter` again to go |
 | `enter` | on the running entry | Stop it (clears the Timer panel to idle — unlike `space`) |
+| `enter` | on a gap row | Open the log-entry dialog on exactly that gap; logging it removes the row |
 | `enter` | Timer panel | Stop the running timer; open the create dialog when idle |
-| `e` / `d` | entries list | Edit / delete the selected entry (delete is immediate, undoable for 5 seconds) |
+| `e` / `d` | entries list | Edit / delete the selected entry (delete is immediate, undoable for 5 seconds). On a gap row: nothing, and the status says `untracked gap · enter logs it` |
 | `u` | anywhere | Undo the pending delete: the entry comes back as it was (running or paused too), and nothing is sent. The status line shows `deleted "<desc>" · u undo (Ns)` while it can be undone; after 5 seconds the `DELETE` is sent (1 request). One pending delete at a time: deleting another sends the first at once. A refresh keeps it hidden; a failed delete brings it back with the error |
 | `e` / `d` | Timer panel | Edit / delete whatever the panel is showing — the **running** entry, or the **paused** one if nothing is running — regardless of list selection |
-| `j` / `k`, arrows | list | Navigate |
+| `j` / `k`, arrows | list | Navigate, stopping on gap rows |
 | `g` / `G`, `home` / `end` | list | First / last entry |
-| `ctrl+d` / `ctrl+u`, `pgdown` / `pgup` | list | Half a page down / up; the view scrolls with the cursor, which keeps its place on screen |
+| `ctrl+d` / `ctrl+u`, `pgdown` / `pgup` | list | Half a page down / up, onto an entry or gap row; the view scrolls with the cursor, which keeps its place on screen |
 | `]` / `[` | list | Next (older) day's first entry / the current day's first entry, then the previous (newer) day's: vim's `]]` / `[[`, with up meaning newer in the newest-first list |
 | `/` | anywhere | Filter the list: opens the filter line (on the current filter, to edit it) and focuses the list; see [Filter](#filter) |
 | `esc` | entries list, filter applied | Clear the filter, keeping the selected entry selected (an error popup showing closes first) |
@@ -122,7 +127,8 @@ toggles, `enter` acts on the selection.
 | `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). With a delete pending or in flight, it is sent first and the app quits once it's answered (other keys wait; a delete that didn't go through is printed after exit); `q` again quits at once |
 
 The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
-act on the listed rows under a filter, and never stop on a day header. Keys that arrive
+act on the listed rows under a filter, and never stop on a day header; `g` / `G` and
+`[` / `]` land on entries. Keys that arrive
 in one burst (key repeat, `tmux send-keys`, a slow SSH link) act one at a time outside
 dialogs and the filter line when they are one key repeated or only `j` `k` `g` `G` `[`
 `]`; any other burst could be pasted text (a terminal without bracketed paste), so it
@@ -132,7 +138,7 @@ does nothing. Inside dialogs and the filter line a burst is typed as text.
 
 The bottom line lists the keys that act right now, most useful first, and ends with
 `? help`: the list's actions on the Entries panel (`enter resume`, or `enter stop` on
-the running entry), the timer's on the Timer panel (`enter stop` or `enter new entry`;
+the running entry, `enter log gap` on a gap row), the timer's on the Timer panel (`enter stop` or `enter new entry`;
 `space`, `e`, `d` only when it shows an entry), with `esc clear filter` first under a
 filter and `u undo` first while a delete can be undone. While typing a filter it shows
 the filter's keys and no `? help`, since `?` types there. Keys that don't fit are
@@ -155,8 +161,8 @@ two columns when the terminal is wide enough, and scrolls when it is too short.
 
 | Input | Where | Action |
 |---|---|---|
-| wheel | anywhere outside dialogs | Move the list selection one entry per step |
-| left click | an entry row | Select it and focus Entries |
+| wheel | anywhere outside dialogs | Move the list selection one row per step, gap rows included |
+| left click | an entry or gap row | Select it and focus Entries |
 | left click | a day header or the Entries border | Focus Entries |
 | left click | Timer panel | Focus it (not while the filter line is open) |
 
@@ -299,7 +305,9 @@ that it drops off on the next refresh.
 ╭─ Entries ────────────────────────────────────────────────────────────────────╮
 │   Today · Wed, Dec 23                                                 1h 29m │
 │ > ▶ Writing project plan                 ACME          17:43–now    00:12:01 │
+│       ┄ 26m untracked                                  17:17–17:43           │
 │     Code review                          ACME          16:15–17:17  01:02:00 │
+│       ┄ 35m untracked                                  15:40–16:15           │
 │     Standup #meeting                     —             15:25–15:40  00:15:00 │
 │   Yesterday · Tue, Dec 22                                             3h 56m │
 │     Fix flaky tests                      ACME          14:00–15:50  01:50:00 │
@@ -315,14 +323,18 @@ At 110 columns the Summary panel sits beside the list (cursor on yesterday's ent
 ╭─ Entries ──────────────────────────────────────────────────────────────╮╭─ Summary ────────────────────────╮
 │   Today · Wed, Dec 23                                           1h 29m ││ Yesterday · Tue, Dec 22   3h 56m │
 │   ▶ Writing project plan           ACME          17:52–now    00:12:11 ││ ACME         ███████████  3h 26m │
-│     Code review                    ACME          16:24–17:26  01:02:00 ││ Internal     █▋              30m │
-│     Standup                        —             15:34–15:49  00:15:00 ││                                  │
-│   Yesterday · Tue, Dec 22                                       3h 56m ││ This week · Dec 21–27     6h 45m │
-│ >   Fix flaky tests                ACME          14:00–15:50  01:50:00 ││   Mon 21 █████            1h 20m │
-│     1:1 with manager               Internal      13:00–13:30  00:30:00 ││ ▸ Tue 22 ███████████████  3h 56m │
-│     API integration spike          ACME          09:15–10:51  01:36:00 ││   Today  ██████           1h 29m │
-│   Mon, Dec 21                                                   1h 20m ││   Thu 24                         │
-│     ...                                                                ││   ...                            │
+│       ┄ 26m untracked                            17:26–17:52           ││ Internal     █▋              30m │
+│     Code review                    ACME          16:24–17:26  01:02:00 ││                                  │
+│       ┄ 35m untracked                            15:49–16:24           ││ This week · Dec 21–27     6h 45m │
+│     Standup                        —             15:34–15:49  00:15:00 ││   Mon 21 █████            1h 20m │
+│   Yesterday · Tue, Dec 22                                       3h 56m ││ ▸ Tue 22 ███████████████  3h 56m │
+│ >   Fix flaky tests                ACME          14:00–15:50  01:50:00 ││   Today  ██████           1h 29m │
+│       ┄ 30m untracked                            13:30–14:00           ││   Thu 24                         │
+│     1:1 with manager               Internal      13:00–13:30  00:30:00 ││   ...                            │
+│       ┄ 2h 09m untracked                         10:51–13:00           ││                                  │
+│     API integration spike          ACME          09:15–10:51  01:36:00 ││                                  │
+│   Mon, Dec 21                                                   1h 20m ││                                  │
+│     ...                                                                ││                                  │
 ╰────────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────╯
 ```
 

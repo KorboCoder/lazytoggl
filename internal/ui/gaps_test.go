@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
+	"github.com/KorboCoder/lazytoggl/internal/ui/panels"
 )
 
 // at is a wall-clock time on Tue 14 Jul 2026 (day 14) or another July day.
@@ -170,5 +172,75 @@ func TestGapAboveNowInRepeatedDSTHour(t *testing.T) {
 	_, stop, ok := gapAbove([]toggl.TimeEntry{sel}, sel, now)
 	if want := now.Truncate(time.Minute); !ok || !stop.Equal(want) {
 		t.Fatalf("stop = %s (ok %v), want %s", stop, ok, want)
+	}
+}
+
+// gapRowSpans builds the list rows for entries (newest first) with the gap
+// rule and returns each gap row's span as "dd hh:mm:ss-dd hh:mm:ss".
+func gapRowSpans(entries []toggl.TimeEntry, now time.Time) []string {
+	var spans []string
+	for _, r := range panels.BuildRows(entries, now, listGap(entries, now)) {
+		if r.Kind == panels.RowGap {
+			spans = append(spans, r.From.Format("02 15:04:05")+"-"+r.To.Format("02 15:04:05"))
+		}
+	}
+	return spans
+}
+
+func TestListGap(t *testing.T) {
+	now := at(14, 12, 40, 27)
+	cases := []struct {
+		name    string
+		entries []toggl.TimeEntry
+		want    []string
+	}{
+		{"between two entries, exact seconds",
+			[]toggl.TimeEntry{fin(2, at(14, 10, 0, 5), at(14, 10, 30, 0)), fin(1, at(14, 8, 30, 0), at(14, 9, 0, 17))},
+			[]string{"14 09:00:17-14 10:00:05"}},
+		{"5 minutes is a gap",
+			[]toggl.TimeEntry{fin(2, at(14, 10, 5, 0), at(14, 10, 30, 0)), fin(1, at(14, 9, 0, 0), at(14, 10, 0, 0))},
+			[]string{"14 10:00:00-14 10:05:00"}},
+		{"under 5 minutes is none",
+			[]toggl.TimeEntry{fin(2, at(14, 10, 4, 59), at(14, 10, 30, 0)), fin(1, at(14, 9, 0, 0), at(14, 10, 0, 0))},
+			nil},
+		{"overlap is none",
+			[]toggl.TimeEntry{fin(2, at(14, 10, 0, 0), at(14, 11, 0, 0)), fin(1, at(14, 9, 0, 0), at(14, 10, 30, 0))},
+			nil},
+		{"a longer earlier entry closes the gap from its end",
+			[]toggl.TimeEntry{fin(3, at(14, 11, 30, 0), at(14, 12, 0, 0)), fin(2, at(14, 9, 0, 0), at(14, 9, 30, 0)), fin(1, at(14, 8, 0, 0), at(14, 11, 0, 0))},
+			[]string{"14 11:00:00-14 11:30:00"}},
+		{"equal starts are none",
+			[]toggl.TimeEntry{fin(2, at(14, 10, 0, 0), at(14, 10, 30, 0)), fin(1, at(14, 10, 0, 0), at(14, 10, 15, 0))},
+			nil},
+		{"none before the first or after the last entry of a day, or between days",
+			[]toggl.TimeEntry{fin(2, at(14, 9, 0, 0), at(14, 10, 0, 0)), fin(1, at(13, 16, 0, 0), at(13, 18, 0, 0))},
+			nil},
+		{"up to the running entry",
+			[]toggl.TimeEntry{running(2, at(14, 11, 50, 0)), fin(1, at(14, 10, 0, 0), at(14, 10, 15, 0))},
+			[]string{"14 10:15:00-14 11:50:00"}},
+		{"none inside the running entry",
+			[]toggl.TimeEntry{fin(2, at(14, 11, 0, 0), at(14, 11, 30, 0)), running(1, at(14, 10, 0, 0))},
+			nil},
+		{"one per hole",
+			[]toggl.TimeEntry{fin(3, at(14, 11, 0, 0), at(14, 11, 30, 0)), fin(2, at(14, 10, 0, 0), at(14, 10, 30, 0)), fin(1, at(14, 9, 0, 0), at(14, 9, 30, 0))},
+			[]string{"14 10:30:00-14 11:00:00", "14 09:30:00-14 10:00:00"}},
+	}
+	for _, c := range cases {
+		got := gapRowSpans(c.entries, now)
+		if strings.Join(got, ", ") != strings.Join(c.want, ", ") {
+			t.Errorf("%s: gap rows = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A gap row is exactly what o opens on the entry above it.
+func TestListGapAgreesWithO(t *testing.T) {
+	now := at(14, 12, 40, 27)
+	above := fin(2, at(14, 10, 0, 5), at(14, 10, 30, 0))
+	entries := []toggl.TimeEntry{above, fin(1, at(14, 8, 30, 0), at(14, 9, 0, 17))}
+	start, stop, ok := gapBelow(entries, above, now)
+	want := start.Format("02 15:04:05") + "-" + stop.Format("02 15:04:05")
+	if got := gapRowSpans(entries, now); !ok || len(got) != 1 || got[0] != want {
+		t.Fatalf("gap rows = %v, o opens %s (ok %v)", got, want, ok)
 	}
 }
