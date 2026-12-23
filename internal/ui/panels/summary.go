@@ -66,20 +66,21 @@ func (s Summary) Total() time.Duration {
 // Partial reports whether some day of the week isn't fully loaded.
 func (s Summary) Partial() bool {
 	for _, d := range s.Week {
-		if !d.loaded() {
+		if !d.covered() {
 			return true
 		}
 	}
 	return false
 }
 
-func (d DayTotal) loaded() bool { return d.State == DayLoaded || d.State == DayFuture }
+// covered reports whether the loaded entries hold all of the day's time.
+func (d DayTotal) covered() bool { return d.State == DayLoaded || d.State == DayFuture }
 
 // Summarize totals the week holding day from entries, attributing each entry
 // to the local day it starts on, as the list headers do.
 func Summarize(entries []toggl.TimeEntry, projects map[int64]toggl.Project, day, now time.Time) Summary {
 	date := midnight(day)
-	monday := date.AddDate(0, 0, -(int(date.Weekday())+6)%7)
+	monday := weekStart(date)
 	today, since := midnight(now), toggl.RecentEntriesSince(now)
 
 	s := Summary{Selected: daysBetween(monday, date)}
@@ -122,6 +123,12 @@ func Summarize(entries []toggl.TimeEntry, projects map[int64]toggl.Project, day,
 		})
 	}
 	return s
+}
+
+// weekStart is the local midnight of the Monday on or before t.
+func weekStart(t time.Time) time.Time {
+	d := midnight(t)
+	return d.AddDate(0, 0, -(int(d.Weekday())+6)%7)
 }
 
 func midnight(t time.Time) time.Time {
@@ -172,7 +179,7 @@ func dayLines(d DayTotal, now time.Time, w, room int) []string {
 		date = ""
 	}
 	var partial string
-	if !d.loaded() {
+	if !d.covered() {
 		partial = "partial"
 	}
 	lines := []string{headerLine(label, theme.FormatTotal(d.Total), w, date, partial)}
@@ -214,7 +221,7 @@ func weekLines(s Summary, now time.Time, w int) []string {
 	monday := s.Week[0].Date
 	dates := weekDates(monday)
 	label, note := dates, ""
-	switch thisMonday := midnight(now).AddDate(0, 0, -(int(midnight(now).Weekday())+6)%7); {
+	switch thisMonday := weekStart(now); {
 	case monday.Equal(thisMonday):
 		label, note = "This week", dates
 	case monday.Equal(thisMonday.AddDate(0, 0, -7)):
@@ -224,7 +231,7 @@ func weekLines(s Summary, now time.Time, w int) []string {
 
 	var largest time.Duration
 	for _, d := range s.Week {
-		if d.loaded() {
+		if d.covered() {
 			largest = max(largest, d.Total)
 		}
 	}
@@ -244,7 +251,7 @@ func weekLines(s Summary, now time.Time, w int) []string {
 		}
 		line := gutter + cell(name, lstyle.Render(name), sumLabelW) + " "
 		switch {
-		case !d.loaded():
+		case !d.covered():
 			line += theme.Pad(barW+1) + rightCell("·", theme.MutedStyle, sumTimeW)
 		case d.Total == 0 && d.State == DayFuture:
 		case d.Total == 0:
