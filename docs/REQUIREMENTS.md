@@ -11,11 +11,16 @@
    entry that opens on the 30 minutes ending now, with the edit form's fields, rules,
    and project picker. `enter` on the description logs it (1 request); it never stops
    a running timer.
-5. **Active-timer panel** showing the running entry's description, project, and a
-   live-ticking elapsed time (computed locally from the entry's start timestamp — no API
-   calls to tick).
-6. **Recent entries list** — today plus the past several days, grouped by day with
-   per-day totals.
+5. **Active-timer panel** showing the running entry's description, project, start
+   time (`since 11:48`), and a live-ticking elapsed time (computed locally from the
+   entry's start timestamp — no API calls to tick).
+6. **Recent entries list** — today plus the past several days, grouped by day. Each row
+   shows the description, project, clock range in 24-hour local time (`09:12–10:14`;
+   `11:48–now` while running; `23:30–00:45+1` when it stops on a later day), and
+   duration. Day headers show `Today` / `Yesterday` with the date beside them
+   (`Today · Wed, Dec 23`), older days by date, and the day total right-aligned under
+   the durations. On narrow terminals the range drops first, then the project, so the
+   description keeps at least 22 columns.
 7. **Resume** — select a past entry and start a new entry pre-filled with its
    description/project.
 8. **Projects** — pick, clear, or create an entry's project in the start, edit, and log
@@ -139,20 +144,23 @@ finds it). A finished entry can move outside the list's window (before the last 
 start later than now): the review marks it `(outside list)` and the status line warns
 that it drops off on the next refresh.
 
-## UI sketch (draft — refined during the Phase 1 prototype)
+## UI sketch (80 columns)
 
 ```
-┌─ Timer ─────────────────────────────────────────┐
-│ ▶ Writing project plan          ACME   00:12:34 │
-└─────────────────────────────────────────────────┘
-┌─ Entries ── Today · 3h 45m ─────────────────────┐
-│ > ▶ Writing project plan        ACME   00:12:34 │
-│     Standup                     —      00:15:00 │
-│     Code review                 ACME   01:02:11 │
-│   Yesterday · 6h 12m                            │
-│     ...                                         │
-└─────────────────────────────────────────────────┘
- space:pause/resume  c:new  enter:resume/stop  e:edit  d:del
+╭─ Timer ──────────────────────────────────────────────────────────────────────╮
+│ ▶ Writing project plan                           ACME  since 17:43  00:12:01 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Entries ────────────────────────────────────────────────────────────────────╮
+│   Today · Wed, Dec 23                                                 1h 29m │
+│ > ▶ Writing project plan                 ACME          17:43–now    00:12:01 │
+│     Code review                          ACME          16:15–17:17  01:02:00 │
+│     Standup                              —             15:25–15:40  00:15:00 │
+│   Yesterday · Tue, Dec 22                                             3h 56m │
+│     Fix flaky tests                      ACME          14:00–15:50  01:50:00 │
+│   Mon, Dec 21                                                         1h 20m │
+│     ...                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+space pause/resume • c new entry • m log • enter resume/stop • e edit • d delete
 ```
 
 - When idle, the Timer panel shows a muted "no timer running — press c to start".
