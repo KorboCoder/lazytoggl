@@ -214,7 +214,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dataLoadedMsg:
 		m.loading = false
 		m.notice = ""
-		m.entries = m.withoutDeleted(msg.entries)
+		m.keepSelection(func() { m.entries = m.withoutDeleted(msg.entries) })
 		// A refresh reuses the session's project map (projects rarely change
 		// and every request counts against the hourly quota); msg.projects
 		// is non-nil only when they were fetched. Merged, not replaced, so a
@@ -226,26 +226,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.projectsLoaded = true
 		}
 		m.setStatus("", false)
-		m.clampCursor()
 		return m, nil
 
 	case entryStartedMsg:
-		// Toggl stops the running entry when a new one starts; mirror that
-		// locally instead of refetching.
-		for i := range m.entries {
-			stopAt(&m.entries[i], msg.entry)
-		}
-		// Hidden copies too, so an undo doesn't bring back a second timer
-		// or re-pause an entry the new start superseded.
-		m.eachHidden(func(g *deletedEntry) {
-			stopAt(&g.entry, msg.entry)
-			g.paused = false
+		m.keepSelection(func() {
+			// Toggl stops the running entry when a new one starts; mirror
+			// that locally instead of refetching.
+			for i := range m.entries {
+				stopAt(&m.entries[i], msg.entry)
+			}
+			// Hidden copies too, so an undo doesn't bring back a second
+			// timer or re-pause an entry the new start superseded.
+			m.eachHidden(func(g *deletedEntry) {
+				stopAt(&g.entry, msg.entry)
+				g.paused = false
+			})
+			m.entries = append([]toggl.TimeEntry{msg.entry}, m.entries...)
 		})
-		m.entries = append([]toggl.TimeEntry{msg.entry}, m.entries...)
 		m.pausedID = 0
 		m.notice = ""
 		m.setStatus("timer started"+m.hiddenNote(msg.entry), false)
-		m.clampCursor()
 		return m, nil
 
 	case entryStoppedMsg:
@@ -274,47 +274,36 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if prev, ok := m.entryByID(msg.entry.ID); ok {
 			prevStart = prev.Start
 		}
-		m.replaceEntry(msg.entry)
 		// An edit can move the entry to another day; keep it selected.
+		m.keepSelection(func() { m.replaceEntry(msg.entry) })
 		m.selectEntry(msg.entry.ID)
 		m.notice = ""
 		m.setStatus(savedStatus(msg.entry, prevStart, m.now)+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case deleteFailedMsg:
-		delete(m.deleting, msg.gone.entry.ID)
+		// Back where it was, without moving the cursor off what the user
+		// has moved on to.
+		m.keepSelection(func() {
+			delete(m.deleting, msg.gone.entry.ID)
+			m.restore(msg.gone)
+		})
 		if m.quitting {
 			// The entry survives in Toggl; say so once the screen is gone.
 			m.quitErrs = append(m.quitErrs, fmt.Sprintf("couldn't delete %q (%v): it's still in Toggl",
 				label(msg.gone.entry), msg.err))
 			return m, m.quitWhenDone()
 		}
-		// Back where it was, without moving the cursor off what the user
-		// has moved on to.
-		id, hasSel := m.selectedID()
-		m.restore(msg.gone)
-		if hasSel {
-			m.entriesPanel.SelectID(m.rows(), id)
-		}
 		return m.Update(errMsg{msg.err})
 
 	case entryDeletedMsg:
-		delete(m.deleting, msg.id)
+		// The entry left the list at d; now its slot frees up.
+		m.keepSelection(func() { delete(m.deleting, msg.id) })
 		if m.quitting {
 			return m, m.quitWhenDone()
 		}
-		for i := range m.entries {
-			if m.entries[i].ID == msg.id {
-				m.entries = append(m.entries[:i], m.entries[i+1:]...)
-				break
-			}
-		}
-		if msg.id == m.pausedID {
-			m.pausedID = 0
-		}
 		m.notice = ""
 		m.setStatus("entry deleted", false)
-		m.clampCursor()
 		return m, nil
 
 	case errMsg:
@@ -375,7 +364,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.logCmd(msg.Req)
 
 	case entryLoggedMsg:
-		m.replaceEntry(msg.entry)
+		m.keepSelection(func() { m.replaceEntry(msg.entry) })
 		m.selectEntry(msg.entry.ID)
 		m.notice = ""
 		m.setStatus(loggedStatus(msg.entry, m.now)+m.hiddenNote(msg.entry), false)
@@ -566,9 +555,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Undo):
 		if p := m.pending; p != nil {
-			m.pending = nil
-			m.restore(p.deletedEntry)
-			m.entriesPanel.SelectID(m.rows(), p.entry.ID)
+			m.keepSelection(func() {
+				m.pending = nil
+				m.restore(p.deletedEntry)
+			})
+			m.selectEntry(p.entry.ID)
 		}
 		return m, nil
 	}
@@ -901,15 +892,18 @@ func (m *Model) setStatus(s string, isErr bool) {
 	m.statusErr = isErr
 }
 
-func (m *Model) clampCursor() {
-	m.entriesPanel.Clamp(m.rows())
+// keepSelection runs change, which alters the list's rows, and keeps the
+// selection on the same entry, or the nearest one when change removed it,
+// rather than on the same row index (see panels.Entries.Follow).
+func (m *Model) keepSelection(change func()) {
+	before := m.rows()
+	change()
+	m.entriesPanel.Follow(before, m.rows())
 }
 
-// selectEntry moves the cursor onto entry id, or onto a listed row when the
-// filter hides it.
+// selectEntry moves the cursor onto entry id, if it is listed.
 func (m *Model) selectEntry(id int64) {
 	m.entriesPanel.SelectID(m.rows(), id)
-	m.clampCursor()
 }
 
 // entriesWidth is the Entries panel's width, which the Summary panel shares
@@ -1172,8 +1166,10 @@ func (m Model) QuitError() string {
 func (m Model) deleteWithUndo(e toggl.TimeEntry) (tea.Model, tea.Cmd) {
 	cmd := m.commitPending()
 	gone := deletedEntry{entry: e, paused: e.ID == m.pausedID}
-	m.hide(e.ID)
-	m.pending = &pendingDelete{deletedEntry: gone, deadline: m.now.Add(undoGrace)}
+	m.keepSelection(func() {
+		m.pending = &pendingDelete{deletedEntry: gone, deadline: m.now.Add(undoGrace)}
+		m.hide(e.ID)
+	})
 	return m, cmd
 }
 
@@ -1246,7 +1242,6 @@ func (m *Model) hide(id int64) {
 	if id == m.pausedID {
 		m.pausedID = 0
 	}
-	m.clampCursor()
 }
 
 // restore puts a hidden entry back as it was.
@@ -1255,7 +1250,6 @@ func (m *Model) restore(gone deletedEntry) {
 	if gone.paused {
 		m.pausedID = gone.entry.ID
 	}
-	m.clampCursor()
 }
 
 // commitPending sends the pending delete, if any, and returns its request.

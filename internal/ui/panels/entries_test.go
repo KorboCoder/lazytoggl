@@ -84,27 +84,46 @@ func TestMoveSkipsHeaders(t *testing.T) {
 	}
 }
 
-func TestClampSnapsToSelectable(t *testing.T) {
+func TestFollowKeepsTheSelection(t *testing.T) {
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
-	rows := testRows(now)
-	var p Entries
-
-	p.Cursor = 99
-	p.Clamp(rows)
-	if p.Cursor != 6 {
-		t.Fatalf("clamp beyond end: cursor = %d, want 6", p.Cursor)
+	at := func(h, m int) time.Time { return time.Date(2026, 7, 14, h, m, 0, 0, time.Local) }
+	mk := func(id int64, start, stop time.Time) toggl.TimeEntry {
+		return toggl.TimeEntry{ID: id, Start: start, Stop: stop, Duration: int64(stop.Sub(start).Seconds())}
 	}
-
-	p.Cursor = 3 // "Yesterday" header
-	p.Clamp(rows)
-	if rows[p.Cursor].Kind == RowHeader {
-		t.Fatalf("clamp left cursor on a header (index %d)", p.Cursor)
+	a, b, c := mk(1, at(11, 0), at(11, 30)), mk(2, at(10, 0), at(10, 30)), mk(3, at(9, 0), at(9, 30))
+	gap := func(above, below toggl.TimeEntry) (time.Time, time.Time, bool) {
+		return below.Stop, above.Start, below.Stop.Before(above.Start)
 	}
-
-	p.Cursor = 3
-	p.Clamp(BuildRows(nil, now, nil)) // list shrank to nothing
+	rows := func(es ...toggl.TimeEntry) []Row { return BuildRows(es, now, gap) }
+	// 0 header · 1 A · 2 gap · 3 B · 4 gap · 5 C
+	all := rows(a, b, c)
+	newer := mk(9, at(11, 40), at(11, 50))
+	for _, tc := range []struct {
+		name      string
+		before    []Row
+		cursor    int
+		after     []Row
+		want      int
+		wantEntry int64 // 0: want a gap row
+	}{
+		{"entry still listed", all, 3, rows(newer, a, b, c), 5, 2},
+		{"entry removed: the next below", all, 3, rows(a, c), 3, 3},
+		{"last entry removed: the one above", all, 5, rows(a, b), 3, 2},
+		{"gap still listed", all, 2, rows(newer, a, b, c), 4, 0},
+		{"gap gone: the entry below", all, 4, rows(a, mk(2, at(9, 30), at(10, 30)), c), 4, 3},
+		{"nothing listed before: the first entry", nil, 0, all, 1, 1},
+	} {
+		p := Entries{Cursor: tc.cursor}
+		p.Follow(tc.before, tc.after)
+		r := tc.after[p.Cursor]
+		if p.Cursor != tc.want || (tc.wantEntry == 0) != (r.Kind == RowGap) || (tc.wantEntry != 0 && r.Entry.ID != tc.wantEntry) {
+			t.Errorf("%s: cursor %d (%+v), want %d", tc.name, p.Cursor, r, tc.want)
+		}
+	}
+	p := Entries{Cursor: 3}
+	p.Follow(all, nil) // the list emptied
 	if p.Cursor != 0 {
-		t.Fatalf("clamp on shrink: cursor = %d, want 0", p.Cursor)
+		t.Errorf("emptied list: cursor = %d, want 0", p.Cursor)
 	}
 }
 

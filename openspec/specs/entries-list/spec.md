@@ -194,6 +194,33 @@ Outside dialogs and the filter input, from either panel, the following keys SHAL
 - **WHEN** a filter is applied and the user presses `G`
 - **THEN** the last listed match is selected
 
+### Requirement: The selection across list changes
+When the listed rows change without a list key (a refresh, a delete, its undo, landing, or failure, a timer started, an entry logged or saved), the selection SHALL stay on the entry it was on while that entry is listed, and on the gap row it was on while a gap with the same span is listed. When the selected entry or gap leaves the list, the selection SHALL move to the nearest entry that was below it (older), or, with none, above it. Such a change SHALL never move the selection onto a gap row. Where another requirement puts the cursor on a given entry (an undone delete, a logged or saved entry), that requirement SHALL win.
+
+#### Scenario: Delete moves to the next entry
+- **WHEN** entries A 11:00–11:30, B 10:30–11:00, and C 09:00–10:00 are listed today, B is selected, and the user presses `d`
+- **THEN** C is selected
+
+#### Scenario: The delete lands
+- **WHEN** B was deleted with `d`, C is selected, and the delete lands, opening a gap row 10:00–11:00 above C
+- **THEN** C is still selected, so a second `d` deletes C
+
+#### Scenario: Last entry deleted
+- **WHEN** C, the oldest listed entry, is selected and the user presses `d`
+- **THEN** the entry listed above it is selected
+
+#### Scenario: Refresh brings a newer entry
+- **WHEN** "Standup" is selected and a refresh returns a new entry listed above it
+- **THEN** "Standup" is still selected
+
+#### Scenario: Timer started
+- **WHEN** "Standup" is selected and a timer starts
+- **THEN** the new timer is listed at the top and "Standup" is still selected
+
+#### Scenario: Timer panel delete
+- **WHEN** "Standup" is selected in the list and the user deletes the running entry from the Timer panel
+- **THEN** "Standup" is still selected
+
 ### Requirement: Scrolling the list
 The list SHALL scroll only as far as needed to keep the cursor visible, and SHALL keep its scroll position while the cursor moves within the visible rows.
 

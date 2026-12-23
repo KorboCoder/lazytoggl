@@ -160,7 +160,7 @@ func (m Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	rows := m.rows()
 	if !ok || !m.entriesPanel.SelectID(rows, id) {
 		m.entriesPanel.Cursor = 0
-		m.entriesPanel.Clamp(rows)
+		m.entriesPanel.Top(rows)
 	}
 	return m, cmd
 }
@@ -168,14 +168,11 @@ func (m Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // clearFilter drops the filter and closes its line, keeping the selected
 // entry selected in the full list.
 func (m *Model) clearFilter() {
-	id, ok := m.selectedID()
-	m.filtering = false
-	m.filter.Blur()
-	m.filter.Reset()
-	if ok {
-		m.entriesPanel.SelectID(m.rows(), id)
-	}
-	m.clampCursor()
+	m.keepSelection(func() {
+		m.filtering = false
+		m.filter.Blur()
+		m.filter.Reset()
+	})
 }
 
 // filterHelpKeys is the help line while the filter line is open.

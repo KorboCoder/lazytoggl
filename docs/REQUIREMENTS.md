@@ -132,7 +132,10 @@ toggles, `enter` acts on the selection.
 
 The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
 act on the listed rows under a filter, and never stop on a day header; `g` / `G` and
-`[` / `]` land on entries. Keys that arrive
+`[` / `]` land on entries. When entries come and go under the cursor (a refresh, a
+delete landing, a new timer), the selection stays on its entry; a deleted entry's
+selection moves to the next entry below it (above it at the end of the list), never
+onto a gap row. Keys that arrive
 in one burst (key repeat, `tmux send-keys`, a slow SSH link) act one at a time outside
 dialogs and the filter line when they are one key repeated or only `j` `k` `g` `G` `[`
 `]`; any other burst could be pasted text (a terminal without bracketed paste), so it

@@ -196,33 +196,42 @@ func (m *Entries) SelectID(rows []Row, id int64) bool {
 	return false
 }
 
-// Clamp snaps the cursor onto the nearest selectable row after the row set
-// changes (loads, deletes, refreshes).
-func (m *Entries) Clamp(rows []Row) {
-	if len(rows) == 0 {
-		m.Cursor = 0
-		return
-	}
-	if m.Cursor >= len(rows) {
-		m.Cursor = len(rows) - 1
-	}
-	if m.Cursor < 0 {
-		m.Cursor = 0
-	}
-	if rows[m.Cursor].selectable() {
-		return
-	}
-	for d := 1; d < len(rows); d++ {
-		if i := m.Cursor + d; i < len(rows) && rows[i].selectable() {
-			m.Cursor = i
-			return
+// Follow keeps the selection steady when the rows change from before to
+// rows: on the same entry or gap row while it is listed; else on the
+// nearest entry that was below it (older), then above it; else on the first
+// entry. It never moves onto a gap row it wasn't on.
+func (m *Entries) Follow(before, rows []Row) {
+	at := map[int64]int{}
+	for i, r := range rows {
+		if r.Kind == RowEntry {
+			at[r.Entry.ID] = i
 		}
-		if i := m.Cursor - d; i >= 0 && rows[i].selectable() {
-			m.Cursor = i
-			return
+	}
+	if c := m.Cursor; c >= 0 && c < len(before) {
+		if sel := before[c]; sel.Kind == RowGap {
+			for i, r := range rows {
+				if r.Kind == RowGap && r.From.Equal(sel.From) && r.To.Equal(sel.To) {
+					m.Cursor = i
+					return
+				}
+			}
+		}
+		for _, d := range []int{1, -1} {
+			for i := c; i >= 0 && i < len(before); i += d {
+				if j, ok := at[before[i].Entry.ID]; before[i].Kind == RowEntry && ok {
+					m.Cursor = j
+					return
+				}
+			}
 		}
 	}
 	m.Cursor = 0
+	for i, r := range rows {
+		if r.Kind == RowEntry {
+			m.Cursor = i
+			return
+		}
+	}
 }
 
 // Selected returns the row under the cursor.
