@@ -23,7 +23,8 @@ type Mock struct {
 	projects []Project
 	nextID   int64
 	calls    map[string]int
-	// requests are when each call was made, for the simulated quota.
+	// requests are when each call was made, for the simulated quota, by
+	// the clock now (time.Now; tests move it).
 	requests []time.Time
 	now      func() time.Time
 }

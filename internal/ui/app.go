@@ -289,11 +289,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var create createProjectError
 		switch {
 		case errors.Is(msg.err, toggl.ErrRateLimited):
-			text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. Wait a bit before retrying."
+			then := "Wait a bit before retrying."
 			if q, ok := m.liveQuota(); ok {
-				text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. The quota resets in " +
-					untilText(q.ResetsAt.Sub(m.now)) + "."
+				then = "The quota resets in " + untilText(q.ResetsAt.Sub(m.now)) + "."
 			}
+			text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. " + then
 		case errors.Is(msg.err, toggl.ErrForbidden) && errors.As(msg.err, &create):
 			text = "Toggl refused to create the project — this workspace may only let admins create projects. Nothing was saved."
 		case errors.Is(msg.err, toggl.ErrForbidden):
