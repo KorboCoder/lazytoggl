@@ -4,7 +4,7 @@
 
 Defines the Summary panel beside the entries list: when it shows, which day and week it
 summarizes, the per-project and per-day totals it shows, and how days the app hasn't
-loaded or that haven't happened yet look.
+loaded or that haven't happened yet look, and what it counts while the list is filtered.
 
 ## Requirements
 
@@ -73,3 +73,14 @@ Every line of the Summary panel SHALL fit its inner width, measured in display w
 #### Scenario: Long project name
 - **WHEN** a project's name is wider than its column, or holds wide characters
 - **THEN** it is cut to the column's display width and the times still end in the panel's last inner column
+
+### Requirement: Summary under a filter
+While a filter is applied or being typed, the Summary panel SHALL count only the entries the list shows, its title SHALL read `Summary · filtered`, and a day with no listed entries SHALL say `no matches` instead of `nothing tracked`.
+
+#### Scenario: Filtered week
+- **WHEN** the terminal is 140 columns wide and the filter `acme` is applied
+- **THEN** the Summary panel's title reads `Summary · filtered` and its project rows show only ACME
+
+#### Scenario: Unfiltered
+- **WHEN** no filter is applied
+- **THEN** the Summary panel's title reads `Summary`
