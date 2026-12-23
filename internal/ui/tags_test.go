@@ -90,6 +90,16 @@ func TestStartNewTag(t *testing.T) {
 	}
 }
 
+// An issue ref is text: the space after it closes the dropdown, so enter
+// starts the description as typed.
+func TestStartHashIssueRefStaysText(t *testing.T) {
+	d, r := newRecordingDriver(t)
+	d.key("c")
+	d.typeText("Fix #123 flaky test")
+	d.key("enter")
+	wantStarted(t, r, "Fix #123 flaky test")
+}
+
 func TestStartHashEscKeepsText(t *testing.T) {
 	d, r := newRecordingDriver(t)
 	d.key("c")

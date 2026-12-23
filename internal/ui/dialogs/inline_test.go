@@ -205,6 +205,24 @@ func TestHashEscKeepsText(t *testing.T) {
 	h.wantValue("Fix #12")
 }
 
+// A space ends the search, keeping the text, so an issue ref like #123
+// stays in the description; a tag whose name has the space keeps it open.
+func TestHashSpaceClosesUnlessATagHasIt(t *testing.T) {
+	h := newAtHarness(t, "Fix ")
+	h.keys("#", "1", "2", "3", "space", "f")
+	h.wantOpen(false)
+	h.wantValue("Fix #123 f")
+
+	g := newAtHarness(t, "")
+	g.s = newInlineSuggest(listProjects, []string{"bug", "Deep work"})
+	g.keys("#", "d", "e", "e", "p", "space")
+	g.wantOpen(true)
+	g.keys("w", "enter")
+	if p := g.s.Picked(); p.tag != "Deep work" {
+		t.Fatalf("picked = %+v, want tag Deep work", p)
+	}
+}
+
 func TestHashBackspaceClosesAndAtStillWorks(t *testing.T) {
 	h := newAtHarness(t, "")
 	h.keys("#", "backspace")

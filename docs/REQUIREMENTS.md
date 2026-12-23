@@ -243,6 +243,7 @@ lists the known tags with the entry's own, marked `[x]`.
 |---|---|---|
 | `#` | description, at the start or after a space | Open the tag dropdown below the description; the text after `#` is its search. `#` inside a word, or pasted, types normally |
 | letters, `backspace` | tag dropdown | Edit the description and refilter; deleting the `#` or moving the cursor before it closes the dropdown |
+| `space` | tag dropdown | Close it, keeping the text, so `Fix #123 flaky test` starts as typed; stays open when a known tag has that space (`#deep w` for `deep work`) |
 | `up` / `down`, `ctrl+p` / `ctrl+n` | tag dropdown, checklist | Move the selection |
 | `enter`, `tab` | tag dropdown | Add the tag (or create it) and remove `#search` from the description. Never starts or saves; focus stays on the description |
 | `esc` | tag dropdown | Close it, keeping the typed text (so `Fix #123` can be started as typed) |

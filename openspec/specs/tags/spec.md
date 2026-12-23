@@ -62,7 +62,7 @@ The dropdown SHALL list the known tags, the distinct tags of the loaded entries,
 - **THEN** the dropdown lists `#bug` and no create option
 
 ### Requirement: Picking a tag from the dropdown
-While the tag dropdown is open, typed characters and `backspace` SHALL edit the description and refilter, `up`/`down` and `ctrl+p`/`ctrl+n` SHALL move the selection, and `esc` SHALL close only the dropdown, keeping the text. `enter` or `tab` SHALL add the selected tag (or the new one) to the entry's tags, remove the `#` and search from the description (collapsing the spaces around it), close the dropdown, and keep focus on the description. A pick SHALL never start, log, or save. Deleting the `#`, or moving the cursor before it, SHALL close the dropdown.
+While the tag dropdown is open, typed characters and `backspace` SHALL edit the description and refilter, `up`/`down` and `ctrl+p`/`ctrl+n` SHALL move the selection, and `esc` SHALL close only the dropdown, keeping the text. A typed space SHALL also close it, keeping the text, unless a known tag contains the search with that space, ignoring case (tag names may contain spaces). `enter` or `tab` SHALL add the selected tag (or the new one) to the entry's tags, remove the `#` and search from the description (collapsing the spaces around it), close the dropdown, and keep focus on the description. A pick SHALL never start, log, or save. Deleting the `#`, or moving the cursor before it, SHALL close the dropdown.
 
 #### Scenario: Pick, then start
 - **WHEN** in the start dialog the user types `fix #bu`, presses `enter`, then `enter` again
@@ -79,6 +79,14 @@ While the tag dropdown is open, typed characters and `backspace` SHALL edit the 
 #### Scenario: Esc keeps the text
 - **WHEN** the dropdown is open for `#12` and the user presses `esc`
 - **THEN** the dropdown closes, the description still ends with `#12`, and the dialog stays open
+
+#### Scenario: An issue ref stays text
+- **WHEN** in the start dialog the user types `Fix #123 flaky test` and presses `enter`
+- **THEN** a timer starts with description `Fix #123 flaky test` and no tags
+
+#### Scenario: A tag with a space
+- **WHEN** a known tag is `deep work` and the user types `#deep w`
+- **THEN** the dropdown stays open, listing `#deep work`
 
 ### Requirement: Tags row
 The start, log, and edit dialogs SHALL show a `tags` row after the project row, reading the entry's tags as `#name` separated by spaces (cut with `…` when they don't fit), or `(none)`. Resuming an entry SHALL pre-fill its tags, and the edit dialog SHALL open on the entry's tags.

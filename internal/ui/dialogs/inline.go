@@ -112,8 +112,12 @@ func (s *inlineSuggest) Update(ti *textinput.Model, k tea.KeyMsg, hasProject boo
 	if s.Open() {
 		if s.at >= len(runes) || runes[s.at] != s.trigger || pos <= s.at {
 			s.kind = inlineNone
+		} else if q := string(runes[s.at+1 : pos]); s.kind == inlineTag && k.String() == " " && !s.someTagContains(q) {
+			// A space ends a tag search ("Fix #123 flaky test") unless a
+			// known tag has one there: tag names may contain spaces.
+			s.kind = inlineNone
 		} else {
-			s.list().SetQuery(string(runes[s.at+1 : pos]))
+			s.list().SetQuery(q)
 		}
 		return PickEditing, cmd
 	}
@@ -134,6 +138,11 @@ func (s *inlineSuggest) Update(ti *textinput.Model, k tea.KeyMsg, hasProject boo
 		s.projectList = NewProjectList(s.projects, hasProject)
 	}
 	return PickEditing, cmd
+}
+
+func (s inlineSuggest) someTagContains(q string) bool {
+	q = strings.ToLower(q)
+	return slices.ContainsFunc(s.tags, func(t string) bool { return strings.Contains(strings.ToLower(t), q) })
 }
 
 // splice removes the trigger and search from ti, joining what was around
