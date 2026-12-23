@@ -255,6 +255,22 @@ func TestEscDismissesNoticeBeforeFilter(t *testing.T) {
 	wantListed(t, d, 1, 2, 3)
 }
 
+// While typing, as in the list, the popup is topmost: esc closes it first
+// and leaves the filter line open and typed.
+func TestEscWhileTypingDismissesNoticeFirst(t *testing.T) {
+	d := newDriver(t)
+	d.key("/")
+	d.typeText("stand")
+	d.feed(errMsg{errors.New("boom")})
+	d.key("esc")
+	wantNoView(t, d, "esc to dismiss")
+	wantView(t, d, "/ stand")
+	wantListed(t, d, 2)
+	d.key("esc")
+	wantNoView(t, d, "/ stand")
+	wantListed(t, d, 1, 2, 3)
+}
+
 func TestFilterKeepsOrMovesSelection(t *testing.T) {
 	d := newDriver(t)
 	d.key("down") // ID2 "Standup"

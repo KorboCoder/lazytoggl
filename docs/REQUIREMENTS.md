@@ -159,7 +159,7 @@ While the filter line is open, keys edit it and no other key acts (`q`, `c`,
 |---|---|---|
 | letters, `backspace`, … | filter line | Edit the filter; the list, its day totals, and the Summary panel follow live. The cursor stays on its entry while it matches, else moves to the first match. No match → `no entries match "xyz"` |
 | `enter` | filter line | Keep the filter and give the keys back to the list (an empty filter just closes) |
-| `esc` | filter line | Clear the filter and close the line |
+| `esc` | filter line | Clear the filter and close the line (an error popup showing closes first) |
 | `up` / `down` | filter line | Move the list selection |
 | `ctrl+c` | filter line | Quit, as anywhere |
 

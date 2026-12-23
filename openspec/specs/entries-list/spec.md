@@ -77,15 +77,19 @@ Optional parts SHALL drop before the description gets fewer than 22 columns: in 
 - **THEN** the filter input opens and the Entries panel is focused
 
 ### Requirement: Keys while typing a filter
-While the filter input is open, keys SHALL edit the filter and SHALL NOT trigger list or global keys (`q`, `c`, `m`, `space`, `j`, `k`, `?`, and the rest type their letters). `enter` SHALL close the input and keep the filter; with an empty filter it SHALL just close. `esc` SHALL clear the filter and close the input. `up` and `down` SHALL move the list selection. `ctrl+c` SHALL quit as it does everywhere.
+While the filter input is open, keys SHALL edit the filter and SHALL NOT trigger list or global keys (`q`, `c`, `m`, `space`, `j`, `k`, `?`, and the rest type their letters). `enter` SHALL close the input and keep the filter; with an empty filter it SHALL just close. `esc` SHALL clear the filter and close the input, unless an error popup is showing, which `esc` closes first. `up` and `down` SHALL move the list selection. `ctrl+c` SHALL quit as it does everywhere.
 
 #### Scenario: Global keys type letters
 - **WHEN** the user presses `/` and types `q c `
 - **THEN** the app is still running, no dialog opened, no timer changed, and the filter reads `q c `
 
 #### Scenario: esc while typing
-- **WHEN** the user types `stand` and presses `esc`
+- **WHEN** the user types `stand`, no error popup shows, and the user presses `esc`
 - **THEN** the input closes and every entry is listed again
+
+#### Scenario: esc while typing with an error popup
+- **WHEN** the user types `stand`, an error popup shows, and the user presses `esc`
+- **THEN** the popup closes and the input stays open with `stand`; a second `esc` clears the filter and closes the input
 
 ### Requirement: An applied filter
 After `enter`, the list SHALL keep the filter, and the Entries panel's title SHALL read `Entries · /<filter> (<number of listed entries>)`, cut with `…` to fit the border. Moving, `enter`, `e`, `d`, `o`, and `O` SHALL act on the listed entries. `/` SHALL reopen the input with the filter to edit it. `esc` in the list SHALL clear the filter, unless an error popup is showing, which `esc` closes first.

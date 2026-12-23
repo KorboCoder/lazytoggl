@@ -89,7 +89,8 @@ func (m Model) openFilter() (tea.Model, tea.Cmd) {
 }
 
 // handleFilterKey handles keys while the filter line is open. They edit the
-// filter: no list or global key acts, except ctrl+c, which quits as anywhere.
+// filter: no list or global key acts, except ctrl+c, which quits as anywhere,
+// and esc, which closes an error popup before it clears the filter.
 func (m Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c":
@@ -102,7 +103,12 @@ func (m Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "esc":
-		m.clearFilter()
+		// The error popup is topmost, as in the list (handleKey).
+		if m.notice != "" {
+			m.notice = ""
+		} else {
+			m.clearFilter()
+		}
 		return m, nil
 	case "up":
 		m.entriesPanel.Move(m.rows(), -1)
