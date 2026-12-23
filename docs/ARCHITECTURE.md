@@ -82,11 +82,25 @@ docs and community API reference during Phase 2 implementation (`internal/toggl/
 | Recent entries | `GET /me/time_entries?start_date=...&end_date=...` (the window is `[toggl.RecentEntriesSince(now), now]`, i.e. the last 192h set by the exported `toggl.RecentEntriesLookback`; `toggl.InRecentWindow(start, now)` tests membership. The mock filters its entries with it, plus the running entry, so `-mock` behaves like the API on refresh, and the UI uses it to warn when an edit moves an entry's start out of the window, including past now. That the API leaves out entries starting after `end_date` is assumed from the parameter, not confirmed live). Confirmed live: the API 400s ("start_date and end_date are both required") if either is sent without the other |
 | Projects (for name/color lookup and the picker) | `GET /workspaces/{workspace_id}/projects` — **not** filtered by `active`; a past entry can reference an archived project, and filtering it out would break its display. The picker hides projects whose `active` is false. Paged at 151: the client asks for `?page=2…` only while a page comes back full of projects it hasn't seen, and at most 5 pages per call |
 | Create project | `POST /workspaces/{workspace_id}/projects` with `{"name", "active": true}`; only when an entry is saved with a `(new)` project, right before the entry's own request. A taken name is a `400` |
-| Start | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start` (RFC3339), `duration: -1`, `created_with: "lazytoggl"`, optional `project_id` |
+| Start | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start` (RFC3339), `duration: -1`, `created_with: "lazytoggl"`, optional `project_id`, `tags` (names) only when there are some |
 | Stop | `PATCH /workspaces/{workspace_id}/time_entries/{id}/stop` (no body) |
-| Log entry | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start`, `stop` (RFC3339), `duration` (seconds), `created_with`, optional `project_id`. A finished entry: unlike Start, it leaves a running entry running (confirmed live) |
-| Edit | `PUT /workspaces/{workspace_id}/time_entries/{id}`; `stop`/`duration` only sent when the entry is finished, omitted while running; `project_id` always sent, `null` for no project (leaving it out would keep the old project) |
+| Log entry | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start`, `stop` (RFC3339), `duration` (seconds), `created_with`, optional `project_id`, `tags` only when there are some. A finished entry: unlike Start, it leaves a running entry running (confirmed live) |
+| Edit | `PUT /workspaces/{workspace_id}/time_entries/{id}`; `stop`/`duration` only sent when the entry is finished, omitted while running; `project_id` always sent, `null` for no project (leaving it out would keep the old project); `tags` always sent, the full list, `[]` for none |
 | Delete | `DELETE /workspaces/{workspace_id}/time_entries/{id}` |
+
+**Tags** (change `entry-tags`): entries carry `tags`, a list of names (and `tag_ids`,
+which the client ignores; naming them would need a tags request). The client
+normalizes them (`toggl.NormalizeTags`: trimmed, deduped ignoring case, A–Z), and a
+`null` is no tags. Start and Log send `tags` when there are any; Update always sends
+the whole list. Toggl's docs (`https://engineering.toggl.com/docs/track/api/time_entries/`,
+read 2026-12-23) say of `tags` on both `POST` and `PUT`: "Names of tags to add/remove.
+If name does not exist as tag, one will be created automatically", with a `tag_action`
+(`add`/`delete`) "used when updating an existing time entry", which lazytoggl never
+sends. So a new tag costs no request of its own, and no tags endpoint is called: the
+dialogs offer the tags of the loaded entries. **Not checked live:** that a `PUT`
+without `tag_action` replaces the list, that `"tags": []` clears it, and whether a
+name differing only in case from an existing tag reuses it. The entry is patched from
+the `PUT`'s response, so a kept tag would show as kept.
 
 A running entry is identified by a null/absent `"stop"` field. Toggl's own docs
 describe the running entry's `"duration"` as a negative number encoding the start
@@ -150,7 +164,8 @@ Design consequences (these are architectural constraints, not optimizations):
    response updates local state; never refetch after a mutation. Starting or saving
    with a new project costs 2: the project is created first and added to the
    session's project map from the response, then the entry is saved with its ID.
-   Browsing, filtering, or picking projects costs nothing. Logging a past entry (`m`)
+   Browsing, filtering, or picking projects or tags costs nothing, and tags (new ones
+   included) ride in the entry's own request. Logging a past entry (`m`)
    costs 1, or 2 with a new project; opening or cancelling the dialog costs nothing.
 3. `workspace_id` (from onboarding's `GET /me`) is cached in the config file so later
    launches skip `/me` entirely.

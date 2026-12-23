@@ -17,15 +17,16 @@
 6. **Recent entries list** — today plus the past several days, grouped by day. Each row
    shows the description, project, clock range in 24-hour local time (`09:12–10:14`;
    `11:48–now` while running; `23:30–00:45+1` when it stops on a later day), and
-   duration. Day headers show `Today` / `Yesterday` with the date beside them
-   (`Today · Wed, Dec 23`), older days by date, and the day total right-aligned under
-   the durations. On narrow terminals the range drops first, then the project, so the
-   description keeps at least 22 columns.
+   duration, with the entry's tags muted after the description (`Standup #meeting`;
+   tags that don't fit drop whole behind a `+N`). Day headers show `Today` /
+   `Yesterday` with the date beside them (`Today · Wed, Dec 23`), older days by date,
+   and the day total right-aligned under the durations. On narrow terminals the range
+   drops first, then the project, so the description keeps at least 22 columns.
 7. **Resume** — select a past entry and start a new entry pre-filled with its
-   description/project. Typing a description in the start or log dialog also
+   description/project/tags. Typing a description in the start or log dialog also
    suggests past entries, as in the Toggl app: distinct description + project pairs
-   from the loaded entries, most recent first. Picking one fills in both, at no
-   request. A project that isn't loaded (deleted on the web) is left out of its
+   from the loaded entries, most recent first. Picking one fills in both and adds the
+   entry's tags, at no request. A project that isn't loaded (deleted on the web) is left out of its
    suggestion, which then fills in the description alone.
 8. **Projects** — pick, clear, or create an entry's project in the start, edit, and log
    dialogs, from a project row's picker or by typing `@` in the description (as in
@@ -51,14 +52,24 @@
    never takes focus. The threshold keeps every list column beside it; narrower
    terminals don't show it.
 12. **Filter** (`/`) — lazygit-style: a filter line at the bottom of the Entries panel
-   narrows the list as you type to entries whose description or project name holds
-   every word (ignoring case). Day headers show only days with matches, with the
+   narrows the list as you type to entries whose description, project name, or a tag
+   holds every word (ignoring case); a word starting with `#` matches tags only, so
+   `/#meeting` totals the week's meetings. Day headers show only days with matches, with the
    matches' totals, and the Summary panel counts only the matches (`Summary ·
    filtered`), so `/acme` answers "how long on ACME this week". `enter` keeps it
    (title `Entries · /acme (5)`) and the list keys act on what's listed; `esc` clears
    it. Zero requests. An entry started, logged, or saved that doesn't match stays
    hidden, and the status says `· hidden by the filter`; `o` / `O` still measure gaps
    against every entry.
+13. **Tags** — shown after the description in the list and the Timer panel, and
+   picked in the start, log, and edit dialogs by typing `#` in the description (as in
+   the Toggl app) or from a tags row's checklist. The dropdown lists the tags of the
+   loaded entries A–Z, filtered by substring, with `+ Create "#name"` for a new one;
+   picking adds the tag and removes `#search` from the description. The checklist
+   (`enter` on the tags row) toggles tags with `space`, which is how one is removed.
+   Resume, `space` on a paused entry, and suggestions carry tags; the edit review
+   shows them. No request is added: tags ride in the entry's own request, and Toggl
+   creates a new tag from its name.
 
 ## Non-functional requirements
 
@@ -157,7 +168,7 @@ While the filter line is open, keys edit it and no other key acts (`q`, `c`,
 
 | Key | Context | Action |
 |---|---|---|
-| letters, `backspace`, … | filter line | Edit the filter; the list, its day totals, and the Summary panel follow live. The cursor stays on its entry while it matches, else moves to the first match. No match → `no entries match "xyz"` |
+| letters, `backspace`, … | filter line | Edit the filter (a word matches the description, project, or a tag; `#word` matches tags only); the list, its day totals, and the Summary panel follow live. The cursor stays on its entry while it matches, else moves to the first match. No match → `no entries match "xyz"` |
 | `enter` | filter line | Keep the filter and give the keys back to the list (an empty filter just closes) |
 | `esc` | filter line | Clear the filter and close the line (an error popup showing closes first) |
 | `up` / `down` | filter line | Move the list selection |
@@ -167,9 +178,10 @@ While the filter line is open, keys edit it and no other key acts (`q`, `c`,
 
 | Key | Context | Action |
 |---|---|---|
-| `tab` / `shift+tab`, `down` / `up` | form | Move between description and project (while suggestions show, `down`, and `up` with one selected, move in them instead) |
-| `enter` | description | Start the timer (while no `@` dropdown is open and no suggestion is selected) |
+| `tab` / `shift+tab`, `down` / `up` | form | Move to the next / previous row of description, project, and tags, wrapping (while suggestions show, `down`, and `up` with one selected, move in them instead) |
+| `enter` | description | Start the timer (while no `@` or `#` dropdown is open and no suggestion is selected) |
 | `enter` | project row | Open the project picker; a pick returns focus to the description, so `enter` again starts |
+| `enter` | tags row | Open the tag checklist; `enter` there returns focus to the description |
 | `esc` | form | Cancel (while suggestions show, the first `esc` only closes them) |
 
 ### Log-entry dialog
@@ -186,8 +198,9 @@ it.
 | Key | Context | Action |
 |---|---|---|
 | `down` / `up` | description, suggestions showing | Move in the suggestions instead of between rows (`up` only with one selected) |
-| `enter` | description | Log the entry (while no `@` dropdown is open and no suggestion is selected); 1 request, 2 with a `(new)` project |
+| `enter` | description | Log the entry (while no `@` or `#` dropdown is open and no suggestion is selected); 1 request, 2 with a `(new)` project |
 | `enter` | project row | Open the project picker; unlike the edit dialog, a pick returns focus to the description, so `enter` again logs |
+| `enter` | tags row | Open the tag checklist; unlike the edit dialog, `enter` there returns focus to the description |
 | `esc` | form | Cancel: closes at once if nothing changed from the defaults, otherwise asks `Discard this entry?` (while suggestions show, the first `esc` only closes them) |
 | `d` | discard prompt | Discard and close (not `y`: in the edit review `y` saves) |
 | `esc` | discard prompt | Back to the form |
@@ -195,17 +208,17 @@ it.
 ### Suggestions (start and log dialogs)
 
 Typing in the description lists up to 5 past entries whose description contains the
-text (ignoring case), those starting with it first, each with its project in the
-project's colour. A resumed description shows none until it is edited; the edit dialog
+text (ignoring case), those starting with it first, each with its tags (muted) and its
+project in the project's colour. A resumed description shows none until it is edited; the edit dialog
 has none.
 
 | Key | Context | Action |
 |---|---|---|
 | letters, `backspace` | description | Edit the text and refilter; nothing is selected, so `enter`, `tab`, and `up` act as usual |
 | `down` / `up`, `ctrl+n` / `ctrl+p` | suggestions | Move the selection; `up` from the first row selects nothing again |
-| `enter`, `tab` | suggestions, a row selected | Pick: set the description and project and close the list; focus stays on the description, so the next `enter` starts or logs |
+| `enter`, `tab` | suggestions, a row selected | Pick: set the description and project, add its tags, and close the list; focus stays on the description, so the next `enter` starts or logs |
 | `esc` | suggestions | Close them, keeping the text |
-| `@` | description | Opens the project dropdown, which closes the suggestions |
+| `@`, `#` | description | Opens the project or tag dropdown, which closes the suggestions |
 
 ### Projects (start, edit, and log dialogs)
 
@@ -219,6 +232,26 @@ has none.
 | `esc` | dropdown | Close it, keeping the typed text |
 | `esc` | picker | Close it, project unchanged |
 
+### Tags (start, edit, and log dialogs)
+
+The `#` dropdown lists the tags of the loaded entries (no tags request), A–Z, leaving
+out the entry's own; typing filters by substring and offers `+ Create "#name"` when
+no tag matches exactly. The tags row reads `#bug #meeting`, or `(none)`. Its checklist
+lists the known tags with the entry's own, marked `[x]`.
+
+| Key | Context | Action |
+|---|---|---|
+| `#` | description, at the start or after a space | Open the tag dropdown below the description; the text after `#` is its search. `#` inside a word, or pasted, types normally |
+| letters, `backspace` | tag dropdown | Edit the description and refilter; deleting the `#` or moving the cursor before it closes the dropdown |
+| `up` / `down`, `ctrl+p` / `ctrl+n` | tag dropdown, checklist | Move the selection |
+| `enter`, `tab` | tag dropdown | Add the tag (or create it) and remove `#search` from the description. Never starts or saves; focus stays on the description |
+| `esc` | tag dropdown | Close it, keeping the typed text (so `Fix #123` can be started as typed) |
+| `enter` | tags row | Open the checklist, with its own search line |
+| letters, `backspace` | checklist | Edit the checklist's search (one word: `space` toggles) |
+| `space` | checklist | Toggle the selected tag; on `+ Create "#name"`, add the new tag checked |
+| `enter` | checklist | Keep the changes and close; the start and log dialogs move focus to the description, the edit dialog stays on the tags row |
+| `esc` | checklist | Close it, tags unchanged |
+
 ### Edit dialog
 
 | Key | Context | Action |
@@ -226,8 +259,9 @@ has none.
 | `tab` / `shift+tab`, `down` / `up` | form | Move between rows (wraps) |
 | `enter` | description row | Move to the next row |
 | `enter` | start / stop / duration row | Open that row's field: date + `HH:MM` for start / stop, `HH:MM` for duration |
-| `enter` | project row (last row) | Open the project picker |
-| `esc` | form | Close: no changes → closes with no API call; otherwise opens the review (while the `@` dropdown is open, `esc` only closes the dropdown) |
+| `enter` | project row | Open the project picker |
+| `enter` | tags row (last row) | Open the tag checklist |
+| `esc` | form | Close: no changes → closes with no API call; otherwise opens the review, tag changes included (while the `@` or `#` dropdown is open, `esc` only closes the dropdown) |
 | `0`–`9` | time field | Overwrite the digit under the cursor and advance (skips the `:`) |
 | `h` / `l`, `^` / `$`, `w` / `b` | time field | Move one digit; first / last digit; minutes / hours |
 | `tab` / `shift+tab` | start / stop field | Switch between the date and the time (opens on the time; no effect in the duration field) |
@@ -262,7 +296,7 @@ that it drops off on the next refresh.
 │   Today · Wed, Dec 23                                                 1h 29m │
 │ > ▶ Writing project plan                 ACME          17:43–now    00:12:01 │
 │     Code review                          ACME          16:15–17:17  01:02:00 │
-│     Standup                              —             15:25–15:40  00:15:00 │
+│     Standup #meeting                     —             15:25–15:40  00:15:00 │
 │   Yesterday · Tue, Dec 22                                             3h 56m │
 │     Fix flaky tests                      ACME          14:00–15:50  01:50:00 │
 │   Mon, Dec 21                                                         1h 20m │
@@ -296,8 +330,8 @@ At 110 columns the Summary panel sits beside the list (cursor on yesterday's ent
 
 Roughly in expected priority order; reordered by feedback during Phase 3.
 
-- Tag / client pickers when starting or editing an entry (projects are done; fuzzy
-  matching for the project list is a possible follow-up)
+- Client picker when starting or editing an entry (projects and tags are done; fuzzy
+  matching for the project and tag lists is a possible follow-up)
 - Billable flag
 - Reports beyond the loaded 8 days (Reports API); the Summary panel covers day and
   week totals within them
