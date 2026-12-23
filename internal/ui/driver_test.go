@@ -125,6 +125,8 @@ func (d *driver) key(s string) {
 		d.press(tea.KeyMsg{Type: tea.KeyTab})
 	case "ctrl+u":
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlU})
+	case "backspace":
+		d.press(tea.KeyMsg{Type: tea.KeyBackspace})
 	case "ctrl+a":
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlA})
 	case "ctrl+x":

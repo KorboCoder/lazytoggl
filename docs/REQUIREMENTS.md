@@ -22,7 +22,10 @@
    the durations. On narrow terminals the range drops first, then the project, so the
    description keeps at least 22 columns.
 7. **Resume** — select a past entry and start a new entry pre-filled with its
-   description/project.
+   description/project. Typing a description in the start or log dialog also
+   suggests past entries, as in the Toggl app: distinct description + project pairs
+   from the loaded entries, most recent first. Picking one fills in both, at no
+   request.
 8. **Projects** — pick, clear, or create an entry's project in the start, edit, and log
    dialogs, from a project row's picker or by typing `@` in the description (as in
    the Toggl app). The list is "No project" (when there is one to remove), then
@@ -90,10 +93,10 @@ toggles, `enter` acts on the selection.
 
 | Key | Context | Action |
 |---|---|---|
-| `tab` / `shift+tab`, `down` / `up` | form | Move between description and project |
-| `enter` | description | Start the timer (while no `@` dropdown is open) |
+| `tab` / `shift+tab`, `down` / `up` | form | Move between description and project (while suggestions show, `down` / `up` move in them instead) |
+| `enter` | description | Start the timer (while no `@` dropdown is open and no suggestion is selected) |
 | `enter` | project row | Open the project picker; a pick returns focus to the description, so `enter` again starts |
-| `esc` | form | Cancel |
+| `esc` | form | Cancel (while suggestions show, the first `esc` only closes them) |
 
 ### Log-entry dialog
 
@@ -108,11 +111,27 @@ it.
 
 | Key | Context | Action |
 |---|---|---|
-| `enter` | description | Log the entry (while no `@` dropdown is open); 1 request, 2 with a `(new)` project |
+| `down` / `up` | description, suggestions showing | Move in the suggestions instead of between rows |
+| `enter` | description | Log the entry (while no `@` dropdown is open and no suggestion is selected); 1 request, 2 with a `(new)` project |
 | `enter` | project row | Open the project picker; unlike the edit dialog, a pick returns focus to the description, so `enter` again logs |
-| `esc` | form | Cancel: closes at once if nothing changed from the defaults, otherwise asks `Discard this entry?` |
+| `esc` | form | Cancel: closes at once if nothing changed from the defaults, otherwise asks `Discard this entry?` (while suggestions show, the first `esc` only closes them) |
 | `d` | discard prompt | Discard and close (not `y`: in the edit review `y` saves) |
 | `esc` | discard prompt | Back to the form |
+
+### Suggestions (start and log dialogs)
+
+Typing in the description lists up to 5 past entries whose description contains the
+text (ignoring case), those starting with it first, each with its project in the
+project's colour. A resumed description shows none until it is edited; the edit dialog
+has none.
+
+| Key | Context | Action |
+|---|---|---|
+| letters, `backspace` | description | Edit the text and refilter; nothing is selected, so `enter` and `tab` act as usual |
+| `down` / `up`, `ctrl+n` / `ctrl+p` | suggestions | Move the selection; `up` from the first row selects nothing again |
+| `enter`, `tab` | suggestions, a row selected | Pick: set the description and project and close the list; focus stays on the description, so the next `enter` starts or logs |
+| `esc` | suggestions | Close them, keeping the text |
+| `@` | description | Opens the project dropdown, which closes the suggestions |
 
 ### Projects (start, edit, and log dialogs)
 

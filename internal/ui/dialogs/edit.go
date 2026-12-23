@@ -53,6 +53,9 @@ type Edit struct {
 	at         atSuggest
 	pickerOpen bool
 	picker     ProjectPicker
+	// suggest offers past entries for the description; only the log dialog
+	// has any.
+	suggest descSuggest
 
 	// fieldOpen is set while a time row's field is open over the form:
 	// dt (date + HH:MM) for start and stop, field (HH:MM) for duration.
@@ -81,18 +84,20 @@ const dayMinutes = 24 * 60
 // NewLog opens the log-entry dialog: the edit form for a new, finished
 // entry, defaulting like Toggl's manual mode to the 30 minutes ending now
 // (to the minute). The defaults are its orig, so changes() reports exactly
-// what the user changed.
-func NewLog(now time.Time, projects []toggl.Project) *Edit {
+// what the user changed. entries are the loaded ones, which the description
+// suggests from.
+func NewLog(now time.Time, projects []toggl.Project, entries []toggl.TimeEntry) *Edit {
 	// Truncate works on absolute time, so the repeated DST hour rounds right.
 	stop := now.Truncate(time.Minute).Local()
-	return NewLogAt(stop.Add(-30*time.Minute), stop, now, projects)
+	return NewLogAt(stop.Add(-30*time.Minute), stop, now, projects, entries)
 }
 
 // NewLogAt opens the log-entry dialog on start-stop exactly, seconds
 // included (o/O open it on a gap, so a logged gap meets its neighbours).
-func NewLogAt(start, stop, now time.Time, projects []toggl.Project) *Edit {
+func NewLogAt(start, stop, now time.Time, projects []toggl.Project, entries []toggl.TimeEntry) *Edit {
 	d := NewEdit(toggl.TimeEntry{Start: start, Stop: stop, Duration: int64(stop.Sub(start).Seconds())}, now, projects)
 	d.logMode = true
+	d.suggest = newDescSuggest(entries, projects)
 	return d
 }
 
@@ -197,6 +202,14 @@ func (d *Edit) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 	if isKey && d.rows[d.focus] == rowDescription && d.at.Open() {
 		return d, d.updateAt(k)
 	}
+	if isKey && d.rows[d.focus] == rowDescription {
+		if res, ok := d.suggest.Update(k); ok {
+			if res == PickPicked {
+				d.project = d.suggest.Picked().fill(&d.desc)
+			}
+			return d, nil
+		}
+	}
 	if isKey {
 		switch k.String() {
 		case "esc":
@@ -240,16 +253,24 @@ func (d *Edit) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 	return d, cmd
 }
 
-// updateAt sends a description key through the @ suggester.
+// updateAt sends a description key through the @ suggester, then refilters
+// the suggestions if typing changed the text (see Start.updateAt).
 func (d *Edit) updateAt(k tea.KeyMsg) tea.Cmd {
+	before := d.desc.Value()
 	res, cmd := d.at.Update(&d.desc, k, d.project.set())
-	if res == PickPicked {
+	switch {
+	case res == PickPicked:
 		d.project = chose(d.at.Picked())
+	case d.at.Open():
+		d.suggest.Close()
+	case d.desc.Value() != before:
+		d.suggest.Filter(d.desc.Value(), d.project.ID)
 	}
 	return cmd
 }
 
 func (d *Edit) setFocus(i int) tea.Cmd {
+	d.suggest.Close()
 	n := len(d.rows)
 	d.focus = ((i % n) + n) % n
 	if d.rows[d.focus] == rowDescription {
@@ -613,8 +634,10 @@ func (d *Edit) View() string {
 		}
 	} else if d.confirmingDiscard {
 		lines = append(lines, theme.MutedStyle.Render("Discard this entry? d discard · esc back"))
-	} else if d.pickerOpen || d.at.Open() {
+	} else if d.pickerOpen || d.at.Open() || d.suggest.Selected() {
 		lines = append(lines, theme.MutedStyle.Render("↑/↓ choose · enter pick · esc close"))
+	} else if d.suggest.Open() {
+		lines = append(lines, theme.MutedStyle.Render("↓ suggestions · enter log · esc close"))
 	} else {
 		lines = append(lines, theme.MutedStyle.Render(d.formHelp()))
 	}
@@ -622,6 +645,8 @@ func (d *Edit) View() string {
 	case d.at.Open():
 		// Below the description input.
 		return overlayInBox(d.title(), lines, projectPopup("project", d.at.View(pickerWidth)), 2)
+	case d.suggest.Open():
+		return overlayInBox(d.title(), lines, suggestPopup(d.suggest), 2)
 	case d.pickerOpen:
 		// The project row is last, so the picker opens upward from it.
 		pop := projectPopup("project", d.picker.View())

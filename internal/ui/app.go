@@ -444,11 +444,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.Create):
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList())
+		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList(), m.entries)
 		return m, textinput.Blink
 
 	case key.Matches(msg, m.keys.Log):
-		m.dialog = dialogs.NewLog(m.now, m.projectList())
+		m.dialog = dialogs.NewLog(m.now, m.projectList(), m.entries)
 		return m, textinput.Blink
 
 	case key.Matches(msg, m.keys.GapBelow), key.Matches(msg, m.keys.GapAbove):
@@ -509,7 +509,7 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		m.setStatus(fmt.Sprintf("no gap %s \"%s\"", side, desc), false)
 		return m, nil
 	}
-	m.dialog = dialogs.NewLogAt(start, stop, m.now, m.projectList())
+	m.dialog = dialogs.NewLogAt(start, stop, m.now, m.projectList(), m.entries)
 	return m, textinput.Blink
 }
 
@@ -541,7 +541,7 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 			m.setStatus("stopping…", false)
 			return m, m.stopCmd(run.ID)
 		}
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList())
+		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList(), m.entries)
 		return m, textinput.Blink
 	}
 
@@ -554,7 +554,7 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 		return m, m.stopCmd(row.Entry.ID)
 	}
 	m.dialog = dialogs.NewStart("Resume entry", row.Entry.Description,
-		row.Entry.ProjectID, m.projectList())
+		row.Entry.ProjectID, m.projectList(), m.entries)
 	return m, textinput.Blink
 }
 
