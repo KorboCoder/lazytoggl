@@ -578,8 +578,21 @@ func (m Model) View() string {
 
 	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
 	rows := panels.BuildRows(m.entries, m.now)
-	entriesView := m.entriesPanel.View(rows, m.projects, m.now, m.width, entriesH,
+	entriesW := m.width
+	if panels.SummaryFits(m.width) {
+		entriesW -= panels.SummaryWidth
+	}
+	entriesView := m.entriesPanel.View(rows, m.projects, m.now, entriesW, entriesH,
 		m.loading, m.focus == focusEntries)
+	if entriesW < m.width {
+		day := m.now
+		if row, ok := m.entriesPanel.Selected(rows); ok && row.Kind == panels.RowEntry {
+			day = row.Entry.Start
+		}
+		summary := panels.SummaryView(panels.Summarize(m.entries, m.projects, day, m.now),
+			m.now, panels.SummaryWidth, entriesH, m.loading)
+		entriesView = lipgloss.JoinHorizontal(lipgloss.Top, entriesView, summary)
+	}
 
 	view := lipgloss.JoinVertical(lipgloss.Left, timer, entriesView, statusLine, helpView)
 
