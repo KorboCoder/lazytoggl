@@ -18,7 +18,7 @@ import (
 
 // openLog opens the log-entry dialog directly (the m key is wired in app.go).
 func openLog(d *driver) {
-	d.m.dialog = dialogs.NewLog(d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLog(d.m.now, d.m.projectList(), nil)
 	d.dialogContains("Log entry")
 }
 
@@ -284,7 +284,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 	start := time.Date(2026, 7, 14, 10, 15, 7, 0, time.Local)
 	stop := time.Date(2026, 7, 14, 11, 50, 0, 0, time.Local)
 	d := newDriver(t)
-	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList(), nil)
 	d.dialogContains("Log entry")
 	d.dialogContains("Tue 14 Jul 10:15")
 	d.dialogContains("Tue 14 Jul 11:50")
@@ -294,7 +294,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 		t.Fatalf("enter = %+v (ok %v), want the exact times %s-%s", msg, ok, start, stop)
 	}
 
-	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList(), nil)
 	d.key("esc")
 	if d.m.dialog != nil {
 		t.Fatal("esc on an untouched NewLogAt dialog did not close it")
@@ -408,7 +408,7 @@ func TestLogDefaultsInRepeatedDSTHour(t *testing.T) {
 		return
 	}
 	now := time.Date(2026, 11, 1, 6, 40, 27, 0, time.UTC).Local() // 01:40:27 EST, the second pass
-	dlg := dialogs.NewLog(now, nil)
+	dlg := dialogs.NewLog(now, nil, nil)
 	dlg2, cmd := dlg.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	_ = dlg2
 	msg, ok := cmd().(dialogs.LogSubmitMsg)
