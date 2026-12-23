@@ -597,7 +597,7 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		}
 		gap, side = gapAbove, "above"
 	}
-	start, stop, ok := gap(m.entries, row.Entry, m.now)
+	start, stop, ok := gap(m.taken(), row.Entry, m.now)
 	if !ok {
 		desc := row.Entry.Description
 		if desc == "" {

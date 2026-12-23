@@ -248,7 +248,7 @@ The app SHALL set the terminal window title to `▶ HH:MM <description> · lazyt
 - **THEN** the title becomes `⏸ 00:12 Writing project plan · lazytoggl`, then `lazytoggl`
 
 ### Requirement: Untracked gap rows
-While no filter is typed or applied, the list SHALL show a gap row between two consecutive entries of the same local day when the time between them is untracked for at least 5 minutes. The gap SHALL be exactly the gap that `o` opens on the entry above it (see the `entry-logging` capability), computed by the same rule, so it starts at the latest end among the day's entries that started earlier and stops at the upper entry's start, and SHALL NOT overlap any entry. No gap row SHALL show before a day's first entry, after its last, or between days. The row SHALL read `┄ <length> untracked`, the length formatted like a day total, starting two columns into the description column, with the gap's `HH:MM–HH:MM` in the range column and nothing in the duration column, in a style dimmer than muted text. Day totals SHALL NOT change.
+While no filter is typed or applied, the list SHALL show a gap row between two consecutive entries of the same local day when the time between them is untracked for at least 5 minutes. The gap SHALL be exactly the gap that `o` opens on the entry above it (see the `entry-logging` capability), computed by the same rule, so it starts at the latest end among the day's entries that started earlier and stops at the upper entry's start, and SHALL NOT overlap any entry. No gap row SHALL show before a day's first entry, after its last, or between days. The row SHALL read `┄ <length> untracked`, the length formatted like a day total, starting two columns into the description column, with the gap's `HH:MM–HH:MM` in the range column and nothing in the duration column, in a style dimmer than muted text. Day totals SHALL NOT change. An entry whose delete can still be undone, or has been sent but not confirmed, SHALL still count as taken time: its slot SHALL become a gap row only once Toggl confirms the delete.
 
 #### Scenario: Gap between two entries
 - **WHEN** "Standup" ran 10:00–10:15 and the running entry started at 11:50, both today
@@ -269,6 +269,10 @@ While no filter is typed or applied, the list SHALL show a gap row between two c
 #### Scenario: Day boundary
 - **WHEN** yesterday's last entry stopped at 18:00 and today's first started at 09:00
 - **THEN** no gap row shows between them
+
+#### Scenario: Deleted entry's slot
+- **WHEN** entries ran 09:00–10:00, 10:30–11:00, and 11:00–11:30 today and the user deletes the 10:30 one with `d`
+- **THEN** no gap row shows between the 11:00 and 09:00 entries while the delete can be undone or is in flight, and once Toggl confirms it a row `┄ 1h 00m untracked` 10:00–11:00 shows there
 
 #### Scenario: Narrow panel
 - **WHEN** the panel is too narrow for the range column

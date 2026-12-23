@@ -82,7 +82,22 @@ func (m Model) rows() []panels.Row {
 	if m.query() != "" {
 		return panels.BuildRows(m.listed(), m.now, nil)
 	}
-	return panels.BuildRows(m.entries, m.now, listGap(m.entries, m.now))
+	return panels.BuildRows(m.entries, m.now, listGap(m.taken(), m.now))
+}
+
+// taken is the entries whose time is spoken for, which gaps must not cover:
+// the listed ones and the deletes still pending or in flight, which keep
+// their slot until Toggl confirms them (an undo or a failed delete brings
+// them back).
+func (m Model) taken() []toggl.TimeEntry {
+	out := append([]toggl.TimeEntry(nil), m.entries...)
+	if m.pending != nil {
+		out = append(out, m.pending.entry)
+	}
+	for _, g := range m.deleting {
+		out = append(out, g.entry)
+	}
+	return out
 }
 
 // selectedID is the ID of the entry under the cursor, if there is one.

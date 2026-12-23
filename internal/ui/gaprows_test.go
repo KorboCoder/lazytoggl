@@ -167,3 +167,73 @@ func TestSummaryFollowsGapRow(t *testing.T) {
 		t.Fatalf("summary on yesterday's gap row:\n%s", right)
 	}
 }
+
+// threeToday is three of today's entries with a 30-minute gap row between
+// the last two: A 11:00–11:30 (ID2), B 10:30–11:00 (ID3), C 09:00–10:00
+// (ID4). IDs are the mock's, so deletes resolve. Rows: 0 header · 1 A ·
+// 2 B · 3 gap · 4 C.
+func threeToday() []toggl.TimeEntry {
+	at := func(h, m int) time.Time { return time.Date(2026, 7, 14, h, m, 0, 0, time.Local) }
+	mk := func(id int64, desc string, start, stop time.Time) toggl.TimeEntry {
+		return toggl.TimeEntry{ID: id, WorkspaceID: 1, Description: desc,
+			Start: start, Stop: stop, Duration: int64(stop.Sub(start).Seconds())}
+	}
+	return []toggl.TimeEntry{
+		mk(2, "A", at(11, 0), at(11, 30)),
+		mk(3, "B", at(10, 30), at(11, 0)),
+		mk(4, "C", at(9, 0), at(10, 0)),
+	}
+}
+
+func untrackedRows(d *driver) []string {
+	var out []string
+	for _, l := range strings.Split(ansi.Strip(d.m.View()), "\n") {
+		if strings.Contains(l, "untracked") {
+			out = append(out, strings.TrimSpace(strings.Trim(l, "│")))
+		}
+	}
+	return out
+}
+
+// A deleted entry keeps its slot while the delete can be undone or is in
+// flight: only once Toggl confirms it does the slot show as untracked.
+func TestDeletedSlotIsNoGapUntilTheDeleteLands(t *testing.T) {
+	d := newDriver(t)
+	d.feed(dataLoadedMsg{entries: threeToday()})
+	selectEntry(d, 3)
+	d.key("d") // B pending
+	if got := untrackedRows(d); len(got) != 0 {
+		t.Fatalf("while the delete can be undone, gap rows = %q, want none", got)
+	}
+	mm, _ := d.m.Update(tickMsg(fixedNow.Add(5 * time.Second))) // sent, not yet answered
+	d.m = mm.(Model)
+	if got := untrackedRows(d); len(got) != 0 {
+		t.Fatalf("while the delete is in flight, gap rows = %q, want none", got)
+	}
+	d.feed(entryDeletedMsg{id: 3})
+	if got := untrackedRows(d); len(got) != 1 || !strings.Contains(got[0], "1h 00m untracked") || !strings.Contains(got[0], "10:00–11:00") {
+		t.Fatalf("after the delete landed, gap rows = %q, want one 1h 00m untracked 10:00–11:00", got)
+	}
+}
+
+// o and O don't open on a pending delete's slot, so an undo can't leave
+// two entries overlapping.
+func TestGapKeysSkipPendingDelete(t *testing.T) {
+	d := newDriver(t)
+	d.feed(dataLoadedMsg{entries: threeToday()})
+	selectEntry(d, 3)
+	d.key("d") // B pending
+	selectEntry(d, 2)
+	d.key("o")
+	if d.m.dialog != nil {
+		t.Fatalf("o on A opened over the pending delete:\n%s", d.m.dialog.View())
+	}
+	if d.m.status != `no gap below "A"` {
+		t.Fatalf("status = %q, want no gap below \"A\"", d.m.status)
+	}
+	selectEntry(d, 4)
+	d.key("O")
+	d.dialogContains("Tue 14 Jul 10:00")
+	d.dialogContains("Tue 14 Jul 10:30")
+	d.dialogContains("00:30")
+}

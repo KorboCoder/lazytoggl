@@ -28,7 +28,8 @@
    Untracked time of 5 minutes or more between two entries of one day shows as a muted
    gap row (`┄ 1h 35m untracked` with its range under the ranges), the same gap `o`
    opens on the entry above it; `enter` on it logs into it. Gap rows hide under a
-   filter, and day totals count entries only.
+   filter, and day totals count entries only. A deleted entry's slot stays taken
+   until Toggl confirms the delete, so it never shows as a gap while `u` can undo it.
 7. **Resume** — select a past entry and start a new entry pre-filled with its
    description/project/tags. Typing a description in the start or log dialog also
    suggests past entries, as in the Toggl app: distinct description + project pairs
@@ -204,8 +205,8 @@ minutes; `o` / `O` open it on the gap below / above the selected entry: from the
 end before it (or 30 minutes before, at the start of a day) to its start, or from its
 end to the next entry's start (the running timer's start, now for today's newest
 entry, or 30 minutes after on a past day). Gaps are within the entry's day, keep exact
-seconds, and never overlap another entry; `O` on the running entry has nothing after
-it.
+seconds, and never overlap another entry, a delete still undoable or in flight
+included; `O` on the running entry has nothing after it.
 
 | Key | Context | Action |
 |---|---|---|
