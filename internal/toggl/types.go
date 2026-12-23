@@ -48,3 +48,11 @@ type Me struct {
 	Fullname           string
 	DefaultWorkspaceID int64
 }
+
+// Quota is a reading of Toggl's request budget, from the
+// X-Toggl-Quota-Remaining and X-Toggl-Quota-Resets-In response headers.
+// ResetsAt is absolute so the UI can count down without asking again.
+type Quota struct {
+	Remaining int
+	ResetsAt  time.Time
+}

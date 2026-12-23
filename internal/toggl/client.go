@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +53,11 @@ type Client struct {
 	httpClient   *http.Client
 	baseURL      string
 	retryBackoff time.Duration // first retry delay; doubles per attempt
+
+	// quotas is the latest reading per quota bucket (see bucketOf). Requests
+	// run on the UI's command goroutines, so mu guards it.
+	mu     sync.Mutex
+	quotas map[string]Quota
 }
 
 func NewClient(apiToken string) *Client {
@@ -334,6 +341,7 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 		return nil, true, fmt.Errorf("toggl: request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	c.recordQuota(path, resp.Header) // before the status: a 402 carries it too
 	respBody, err = io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, true, fmt.Errorf("toggl: reading response: %w", err)
@@ -357,6 +365,49 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 	default:
 		return nil, false, &APIError{StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(respBody))}
 	}
+}
+
+// bucketOf is the quota bucket a request path counts against: Toggl limits
+// user endpoints (/me…) and workspace endpoints (/workspaces/…) separately.
+func bucketOf(path string) string {
+	path, _, _ = strings.Cut(strings.TrimPrefix(path, "/"), "?")
+	bucket, _, _ := strings.Cut(path, "/")
+	return bucket
+}
+
+// recordQuota stores the quota headers of a response to path, if it carries
+// both. Anything less leaves the bucket's earlier reading alone.
+func (c *Client) recordQuota(path string, h http.Header) {
+	remaining, err1 := strconv.Atoi(h.Get("X-Toggl-Quota-Remaining"))
+	resetsIn, err2 := strconv.Atoi(h.Get("X-Toggl-Quota-Resets-In"))
+	if err1 != nil || err2 != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.quotas == nil {
+		c.quotas = map[string]Quota{}
+	}
+	c.quotas[bucketOf(path)] = Quota{
+		Remaining: remaining,
+		ResetsAt:  time.Now().Add(time.Duration(resetsIn) * time.Second),
+	}
+}
+
+// Quota is the tightest bucket's reading among those that haven't reset: a
+// bucket past its reset time limits nothing.
+func (c *Client) Quota() (Quota, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	var tightest Quota
+	found := false
+	for _, q := range c.quotas {
+		if now.Before(q.ResetsAt) && (!found || q.Remaining < tightest.Remaining) {
+			tightest, found = q, true
+		}
+	}
+	return tightest, found
 }
 
 // timeEntryWire mirrors the v9 time entry JSON shape. A running entry is
