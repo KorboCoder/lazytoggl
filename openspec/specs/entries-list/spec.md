@@ -43,7 +43,7 @@ The Timer panel SHALL show `since HH:MM`, the start of its running or paused ent
 - **THEN** the Timer panel shows `since 11:50` before the elapsed clock
 
 ### Requirement: Narrow panels
-Optional parts SHALL drop before the description gets fewer than 22 columns: in the list, the range first, then the project; in the Timer panel, `since`. No row SHALL wrap or be wider than the panel, and every visible row's duration SHALL end in the same column, measured in display width.
+Optional parts SHALL drop before the description gets fewer than 22 columns: in the list, the range first, then the project; in the Timer panel, `since`, after which a long project name SHALL be cut with `…`, to no fewer than 12 columns. No row SHALL wrap or be wider than the panel, and every visible row's duration SHALL end in the same column, measured in display width.
 
 #### Scenario: 80-column terminal
 - **WHEN** the terminal is 80 columns wide

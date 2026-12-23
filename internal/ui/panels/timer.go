@@ -29,7 +29,7 @@ func Timer(running, paused *toggl.TimeEntry, projects map[int64]toggl.Project, n
 
 // renderTimerLine lays out "icon desc … project  since HH:MM  clock". The
 // start time drops before the description gets narrower than minDescW, as the
-// list's optional columns do.
+// list's optional columns do, and then a long project name is cut.
 func renderTimerLine(e toggl.TimeEntry, icon string, accent lipgloss.Style, projects map[int64]toggl.Project, now time.Time, iw int) string {
 	clock := theme.FormatClock(e.Elapsed(now))
 	projName, projColor := projectLabel(e.ProjectID, projects)
@@ -41,7 +41,11 @@ func renderTimerLine(e toggl.TimeEntry, icon string, accent lipgloss.Style, proj
 	if room-lipgloss.Width(projName+gap+since+gap+clock) >= minDescW {
 		right = projName + gap + since + gap + clock
 	} else {
+		// Without since, a long project name gives way next, down to the
+		// list's project width.
 		since = ""
+		projName = theme.Truncate(projName, max(projW, room-lipgloss.Width(gap+clock)-minDescW))
+		right = projName + gap + clock
 	}
 
 	desc := e.Description

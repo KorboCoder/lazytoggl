@@ -95,3 +95,25 @@ func TestTimerDropsSinceWhenNarrow(t *testing.T) {
 		}
 	}
 }
+
+// A long project name gives way, after since, before the description gets
+// narrower than minDescW, down to the list's project width; the clock stays.
+func TestTimerTruncatesLongProject(t *testing.T) {
+	projects := map[int64]toggl.Project{101: {ID: 101, Name: "A client with a very long project name", Color: "#e36a00"}}
+	running := &toggl.TimeEntry{ID: 1, ProjectID: 101, Description: "Deep work", Start: viewNow.Add(-101 * time.Hour), Duration: -1}
+	for width := 40; width <= 120; width++ {
+		lines := strings.Split(ansi.Strip(Timer(running, nil, projects, viewNow, width, false)), "\n")
+		for _, l := range lines {
+			if w := lipgloss.Width(l); w != width {
+				t.Fatalf("width %d: line is %d cells:\n%s", width, w, strings.Join(lines, "\n"))
+			}
+		}
+		line := lines[1]
+		if !strings.Contains(line, "101:00:00") || !strings.Contains(line, "A client") {
+			t.Fatalf("width %d: line = %q, want the project's start and the clock", width, line)
+		}
+		if width == 60 && (!strings.Contains(line, "Deep work") || strings.Contains(line, "since")) {
+			t.Fatalf("width %d: line = %q, want the description whole and since dropped", width, line)
+		}
+	}
+}
