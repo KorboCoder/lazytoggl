@@ -55,7 +55,7 @@ clock.
 | `/` | Filter the list as you type (description or project, every word); `enter` keeps it, `esc` clears it. Day totals and the Summary panel count only the matches |
 | `tab` | Switch panel focus |
 | `r` | Refresh |
-| `?` | Toggle help |
+| `?` | Help popup: every key, grouped (`esc`/`?`/`q` close it) |
 | `q` | Quit (sends a pending delete first) |
 
 Full spec: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) ·

@@ -104,13 +104,36 @@ toggles, `enter` acts on the selection.
 | `esc` | entries list, filter applied | Clear the filter, keeping the selected entry selected (an error popup showing closes first) |
 | `tab` | anywhere | Cycle panel focus |
 | `r` | anywhere | Refresh from API |
-| `?` | anywhere | Help overlay |
+| `?` | outside dialogs and the filter line | Open the help popup: every key, grouped; see [Help](#help) |
 | `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). With a delete pending or in flight, it is sent first and the app quits once it's answered (other keys wait; a delete that didn't go through is printed after exit); `q` again quits at once |
 
 The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
 act on the listed rows under a filter, and never stop on a day header. Keys that arrive
 in one burst (key repeat, `tmux send-keys`, a slow SSH link) act one at a time outside
 dialogs and the filter line; inside them a burst is typed as text.
+
+### Help
+
+The bottom line lists the keys that act right now, most useful first, and ends with
+`? help`: the list's actions on the Entries panel (`enter resume`, or `enter stop` on
+the running entry), the timer's on the Timer panel (`enter stop` or `enter new entry`;
+`space`, `e`, `d` only when it shows an entry), with `esc clear filter` first under a
+filter and `u undo` first while a delete can be undone. While typing a filter it shows
+the filter's keys and no `? help`, since `?` types there. Keys that don't fit are
+dropped whole, lowest priority first: the line never wraps, overflows, or ends
+mid-word.
+
+`?` opens a `Keys` popup listing every binding in groups (Timer, Entries, Navigation
+with the mouse, Global), each with all its keys (`g/home`), and a note that dialogs
+show their own keys. It is built from the same bindings the app matches, lays out in
+two columns when the terminal is wide enough, and scrolls when it is too short.
+
+| Key | Context | Action |
+|---|---|---|
+| `esc`, `?`, `q` | help popup | Close it (`q` doesn't quit here) |
+| `j` / `k`, `down` / `up` | help popup | Scroll, when taller than the terminal |
+| `g` / `G` | help popup | Scroll to the top / bottom |
+| `ctrl+c` | help popup | Quit, as anywhere |
 
 ### Mouse
 
@@ -243,7 +266,7 @@ that it drops off on the next refresh.
 │   Mon, Dec 21                                                         1h 20m │
 │     ...                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-space pause/resume • c new entry • m log • enter resume/stop • e edit • d delete
+ enter stop • space pause • c new entry • m log • e edit • d delete • ? help
 ```
 
 At 110 columns the Summary panel sits beside the list (cursor on yesterday's entry):
