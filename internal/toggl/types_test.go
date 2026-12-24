@@ -11,8 +11,9 @@ func TestNormalizeTags(t *testing.T) {
 	}{
 		{nil, nil},
 		{[]string{" ", ""}, nil},
-		{[]string{"deep-work", "Bug", "bug"}, []string{"Bug", "deep-work"}},
-		{[]string{"  meeting ", "Meeting", "alpha"}, []string{"alpha", "meeting"}},
+		// Toggl keeps names that differ only in case as separate tags.
+		{[]string{"deep-work", "bug", "Bug", "bug"}, []string{"Bug", "bug", "deep-work"}},
+		{[]string{"  meeting ", "Meeting", "alpha", "meeting"}, []string{"alpha", "Meeting", "meeting"}},
 		{[]string{"b", "A", "c"}, []string{"A", "b", "c"}},
 	}
 	for _, c := range cases {

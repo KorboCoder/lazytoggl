@@ -1,8 +1,6 @@
 package dialogs
 
 import (
-	"strings"
-
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -64,7 +62,7 @@ func (p TagPicker) Update(k tea.KeyMsg) (TagPicker, PickResult) {
 // checklist and pressing enter can't drop a tag.
 func (p TagPicker) picksOnEnter() bool {
 	o := p.list.Selected()
-	return !p.toggled && o.Name != "" && !p.list.chosen[strings.ToLower(o.Name)]
+	return !p.toggled && o.Name != "" && !p.list.chosen[o.Name]
 }
 
 // Help is the checklist's key hint, saying what enter will do.

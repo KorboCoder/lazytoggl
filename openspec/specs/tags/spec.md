@@ -10,15 +10,19 @@ matched by the filter, and sent to Toggl in the entry's own request.
 ## Requirements
 
 ### Requirement: Tags on an entry
-An entry SHALL have a set of tag names, read from the `tags` of the time entries Toggl returns. A set SHALL be normalized: names trimmed, blank names dropped, names equal ignoring case kept once (the first spelling), and sorted A–Z ignoring case. Reading tags SHALL make no request beyond the entries fetch.
+An entry SHALL have a set of tag names, read from the `tags` of the time entries Toggl returns. A set SHALL be normalized: names trimmed, blank names dropped, exact duplicates kept once, and sorted A–Z ignoring case, with names equal ignoring case ordered by their exact text. Names that differ only in case SHALL stay distinct tags, as they are in Toggl. Reading tags SHALL make no request beyond the entries fetch.
 
 #### Scenario: Tags are read with the entries
-- **WHEN** Toggl returns an entry with `"tags": ["deep-work", "Bug", "bug"]`
-- **THEN** the entry's tags are `Bug`, `deep-work`
+- **WHEN** Toggl returns an entry with `"tags": ["deep-work", "bug", "Bug", "bug"]`
+- **THEN** the entry's tags are `Bug`, `bug`, `deep-work`
 
 #### Scenario: Null tags
 - **WHEN** Toggl returns an entry with `"tags": null`
 - **THEN** the entry has no tags
+
+#### Scenario: Saving keeps both spellings
+- **WHEN** an entry tagged `Bug` and `bug` is edited and saved with its tags untouched
+- **THEN** the `PUT` sends `"tags": ["Bug", "bug"]`
 
 ### Requirement: Tags in the list and the Timer panel
 A tagged entry's row SHALL show its tags as `#name`, separated by spaces, muted, one space after the description and inside the description's column. The description SHALL keep priority: tags SHALL use only the width the description leaves, showing whole tags in order and then `+N` for the N hidden ones; when not even the first tag fits with its count, the first tag SHALL be cut with `…`, keeping the count when that leaves it 3 columns, and tags SHALL be dropped when fewer than 2 columns are left. The Timer panel SHALL show the entry's tags the same way after its description.
@@ -47,7 +51,7 @@ Typing `#` in the description of the start, log, or edit dialog, at the very beg
 - **THEN** the description is `issue#` and no dropdown opens
 
 ### Requirement: Tag list
-The dropdown SHALL list the known tags, the distinct tags of the loaded entries, A–Z ignoring case, leaving out the tags the entry already has. A non-empty search SHALL keep the tags containing it, ignoring case, and SHALL add `+ Create "#<name>"`, `<name>` the trimmed search, unless it equals a known or chosen tag ignoring case. When the search equals a tag the entry already has, the dropdown SHALL say `#<name> already added`. Building the list SHALL make no request.
+The dropdown SHALL list the known tags, the distinct tags of the loaded entries, A–Z ignoring case, leaving out the tags the entry already has by exact name. A non-empty search SHALL keep the tags containing it, ignoring case, and SHALL add `+ Create "#<name>"`, `<name>` the trimmed search, unless it equals a known or chosen tag ignoring case. When the search equals a tag the entry already has, the dropdown SHALL say `#<name> already added`. Building the list SHALL make no request.
 
 #### Scenario: Known tags A–Z
 - **WHEN** the loaded entries are tagged `meeting`, `bug`, and `deep-work`, and the user types `#`
@@ -60,6 +64,14 @@ The dropdown SHALL list the known tags, the distinct tags of the loaded entries,
 #### Scenario: Exact match offers no create
 - **WHEN** the user types `#bug`
 - **THEN** the dropdown lists `#bug` and no create option
+
+#### Scenario: A case variant offers the existing tag
+- **WHEN** the known tags include `bug` and the user types `#BUG`
+- **THEN** the dropdown lists `#bug` and no create option
+
+#### Scenario: Checklist spellings toggle apart
+- **WHEN** the checklist shows `[x] #Bug` and `[x] #bug` and the user toggles `#bug`
+- **THEN** it shows `[x] #Bug` and `[ ] #bug`
 
 ### Requirement: Picking a tag from the dropdown
 While the tag dropdown is open, typed characters and `backspace` SHALL edit the description and refilter, `up`/`down` and `ctrl+p`/`ctrl+n` SHALL move the selection, and `esc` SHALL close only the dropdown, keeping the text. A typed space SHALL also close it, keeping the text, unless a known tag contains the search with that space, ignoring case (tag names may contain spaces). `enter` or `tab` SHALL add the selected tag (or the new one) to the entry's tags, remove the `#` and search from the description (collapsing the spaces around it), close the dropdown, and keep focus on the description. A pick SHALL never start, log, or save. Deleting the `#`, or moving the cursor before it, SHALL close the dropdown.

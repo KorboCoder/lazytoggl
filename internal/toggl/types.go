@@ -43,12 +43,17 @@ func NormalizeTags(tags []string) []string {
 	seen := map[string]bool{}
 	for _, t := range tags {
 		t = strings.TrimSpace(t)
-		if k := strings.ToLower(t); t != "" && !seen[k] {
-			seen[k] = true
+		if t != "" && !seen[t] {
+			seen[t] = true
 			out = append(out, t)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	sort.Slice(out, func(i, j int) bool {
+		if li, lj := strings.ToLower(out[i]), strings.ToLower(out[j]); li != lj {
+			return li < lj
+		}
+		return out[i] < out[j]
+	})
 	return out
 }
 

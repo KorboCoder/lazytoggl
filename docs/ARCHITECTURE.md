@@ -106,8 +106,8 @@ dialogs offer the tags of the loaded entries.
 - A `PUT` without `tag_action` replaces the list: `["a"]` then `["b"]` leaves `["b"]`.
 - A `PUT` with `"tags": []` clears every tag, and a later `GET` shows `[]`.
 - Names differing only in case are distinct tags: `["lt-check-b", "LT-CHECK-B"]`
-  came back with two `tag_ids`. The client still dedupes ignoring case, so an
-  entry holding both spellings shows one, and saving it drops the other (open bug).
+  came back with two `tag_ids`. The client keeps both spellings to match
+  (`toggl.NormalizeTags` drops exact duplicates only), so saving never drops one.
 - Quota buckets: a `GET /me/…` lowered the readout from 21 to 20 while three
   `PUT`/`POST`s to `/workspaces/…` had left it at 21, consistent with separate
   user and workspace buckets.

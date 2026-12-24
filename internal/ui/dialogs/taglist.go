@@ -19,7 +19,7 @@ type TagOption struct {
 // the checklist lists them too, marked, and toggles them.
 type TagList struct {
 	known     []string        // NormalizeTags'd; in a checklist, chosen ones too
-	chosen    map[string]bool // lower-cased chosen tags
+	chosen    map[string]bool // chosen tags; Bug and bug are two, as in Toggl
 	checklist bool
 	query     string
 	options   []TagOption
@@ -30,7 +30,7 @@ type TagList struct {
 func NewTagList(known, chosen []string, checklist bool) TagList {
 	l := TagList{chosen: map[string]bool{}, checklist: checklist}
 	for _, t := range chosen {
-		l.chosen[strings.ToLower(t)] = true
+		l.chosen[strings.TrimSpace(t)] = true
 	}
 	if checklist {
 		known = append(append([]string(nil), known...), chosen...)
@@ -50,15 +50,20 @@ func (l *TagList) SetQuery(q string) {
 func (l *TagList) rebuild() {
 	l.options = l.options[:0]
 	q := strings.ToLower(strings.TrimSpace(l.query))
+	// A name equal to a known or chosen tag ignoring case offers that tag,
+	// never a create: lazytoggl doesn't make a second spelling itself.
 	exact := false
 	for _, t := range l.known {
 		lt := strings.ToLower(t)
 		exact = exact || lt == q
-		if (l.checklist || !l.chosen[lt]) && strings.Contains(lt, q) {
+		if (l.checklist || !l.chosen[t]) && strings.Contains(lt, q) {
 			l.options = append(l.options, TagOption{Name: t})
 		}
 	}
-	if q != "" && !exact && !l.chosen[q] {
+	for t, on := range l.chosen {
+		exact = exact || (on && strings.ToLower(t) == q)
+	}
+	if q != "" && !exact {
 		l.options = append(l.options, TagOption{Name: strings.TrimSpace(l.query), Create: true})
 	}
 }
@@ -94,8 +99,7 @@ func (l *TagList) Toggle() {
 	if o.Name == "" {
 		return
 	}
-	k := strings.ToLower(o.Name)
-	l.chosen[k] = !l.chosen[k]
+	l.chosen[o.Name] = !l.chosen[o.Name]
 	if o.Create {
 		l.known = toggl.NormalizeTags(append(l.known, o.Name))
 		l.rebuild()
@@ -106,7 +110,7 @@ func (l *TagList) Toggle() {
 func (l TagList) Chosen() []string {
 	var out []string
 	for _, t := range l.known {
-		if l.chosen[strings.ToLower(t)] {
+		if l.chosen[t] {
 			out = append(out, t)
 		}
 	}
@@ -119,7 +123,7 @@ func (l TagList) label(o TagOption) string {
 		return `+ Create "#` + o.Name + `"`
 	case !l.checklist:
 		return "#" + o.Name
-	case l.chosen[strings.ToLower(o.Name)]:
+	case l.chosen[o.Name]:
 		return "[x] #" + o.Name
 	}
 	return "[ ] #" + o.Name

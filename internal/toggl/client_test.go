@@ -817,7 +817,7 @@ func TestRecentEntriesDecodesTags(t *testing.T) {
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, []map[string]any{
 			{"id": 1, "workspace_id": 555, "description": "a", "start": "2026-07-15T10:00:00Z",
-				"stop": "2026-07-15T11:00:00Z", "duration": 3600, "tags": []string{"deep-work", "Bug", "bug"}},
+				"stop": "2026-07-15T11:00:00Z", "duration": 3600, "tags": []string{"deep-work", "bug", "Bug", "bug"}},
 			{"id": 2, "workspace_id": 555, "description": "b", "start": "2026-07-15T09:00:00Z",
 				"stop": "2026-07-15T09:30:00Z", "duration": 1800, "tags": nil},
 		})
@@ -826,8 +826,8 @@ func TestRecentEntriesDecodesTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecentEntries: %v", err)
 	}
-	if got := entries[0].Tags; !slices.Equal(got, []string{"Bug", "deep-work"}) {
-		t.Fatalf("tags = %q, want [Bug deep-work]", got)
+	if got := entries[0].Tags; !slices.Equal(got, []string{"Bug", "bug", "deep-work"}) {
+		t.Fatalf("tags = %q, want [Bug bug deep-work]", got)
 	}
 	if entries[1].Tags != nil {
 		t.Fatalf("null tags decoded as %q, want none", entries[1].Tags)

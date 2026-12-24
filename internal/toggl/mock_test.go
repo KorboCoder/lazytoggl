@@ -320,12 +320,12 @@ func TestMockQuotaDropsOldCalls(t *testing.T) {
 func TestMockKeepsTags(t *testing.T) {
 	m := NewMock()
 	ctx := context.Background()
-	started, err := m.Start(ctx, StartRequest{Description: "a", Tags: []string{"b", " A ", "a"}})
+	started, err := m.Start(ctx, StartRequest{Description: "a", Tags: []string{"b", " A ", "a", "A"}})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if !slices.Equal(started.Tags, []string{"A", "b"}) {
-		t.Fatalf("started tags = %q, want [A b]", started.Tags)
+	if !slices.Equal(started.Tags, []string{"A", "a", "b"}) {
+		t.Fatalf("started tags = %q, want [A a b]", started.Tags)
 	}
 	now := time.Now()
 	logged, err := m.Log(ctx, LogRequest{Description: "l", Start: now.Add(-time.Hour), Stop: now, Tags: []string{"meeting"}})

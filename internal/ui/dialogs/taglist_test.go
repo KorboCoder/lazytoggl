@@ -93,3 +93,20 @@ func TestTagListScrollsToSelection(t *testing.T) {
 		t.Fatalf("view = %q, want %d rows ending at #h", got, listRows)
 	}
 }
+
+// Toggl keeps Bug and bug as two tags, so the checklist does too, and a
+// case variant of a known tag still offers that tag rather than a create.
+func TestTagListCaseVariants(t *testing.T) {
+	l := NewTagList([]string{"bug"}, []string{"Bug", "bug"}, true)
+	wantTagLabels(t, l, "[x] #Bug", "[x] #bug")
+	l.Move(1)
+	l.Toggle()
+	wantTagLabels(t, l, "[x] #Bug", "[ ] #bug")
+	if got := l.Chosen(); !slices.Equal(got, []string{"Bug"}) {
+		t.Fatalf("chosen = %q, want [Bug]", got)
+	}
+
+	d := NewTagList([]string{"bug"}, []string{"Bug"}, false)
+	d.SetQuery("BUG")
+	wantTagLabels(t, d, "#bug")
+}

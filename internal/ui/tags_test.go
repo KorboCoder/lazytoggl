@@ -225,3 +225,24 @@ func TestLogWithTag(t *testing.T) {
 		t.Fatalf("logged tags = %q, want [meeting]", e.Tags)
 	}
 }
+
+// Toggl keeps Bug and bug as two tags; an edit that leaves the tags alone
+// must send both back, or Toggl drops one.
+func TestEditKeepsBothSpellings(t *testing.T) {
+	d := newDriver(t)
+	for i := range d.m.entries {
+		if d.m.entries[i].ID == 3 {
+			d.m.entries[i].Tags = []string{"Bug", "bug"}
+		}
+	}
+	d.keys("]", "e")
+	r := &recorder{Mock: d.mock}
+	d.m.svc = r
+	d.dialogContains("tags       #Bug #bug")
+	d.typeText(" x")
+	d.key("esc")
+	d.key("y")
+	if len(r.updates) != 1 || !slices.Equal(r.updates[0].Tags, []string{"Bug", "bug"}) {
+		t.Fatalf("updates = %+v, want one with tags [Bug bug]", r.updates)
+	}
+}
