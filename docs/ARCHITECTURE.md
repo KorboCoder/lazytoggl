@@ -229,7 +229,10 @@ each launch costs 2 requests against the 30/hour window.
 - **API token:** OS keychain via `zalando/go-keyring` (service `lazytoggl`), written by
   `internal/config.SaveToken`. Never written to the config file. `$TOGGL_API_TOKEN`
   overrides the keychain when set (checked first in `config.LoadToken`), for
-  headless/dev use.
+  headless/dev use. On Linux the keychain is the D-Bus Secret Service
+  (gnome-keyring, KeePassXC). When none is running, every keychain failure other than
+  "not found" wraps `config.ErrNoKeychain`. `main.go` then warns, onboards anyway, and
+  keeps the token in memory for that run only. It never falls back to a file.
 - **Config file:** `os.UserConfigDir()/lazytoggl/config.json` (e.g.
   `~/Library/Application Support/lazytoggl/config.json` on macOS) — non-secret settings
   only (`workspace_id`, future preferences). Created with 0600.

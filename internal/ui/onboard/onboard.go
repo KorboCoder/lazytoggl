@@ -121,7 +121,7 @@ func (m Model) View() string {
 		lines = append(lines, "", theme.ErrStyle.Render(m.errStr))
 	}
 	lines = append(lines, "", theme.MutedStyle.Render("enter continue · esc quit"))
-	return theme.Panel("lazytoggl setup", joinLines(lines), 64, len(lines)+2, true)
+	return theme.Panel("lazytoggl setup", joinLines(lines), 68, len(lines)+2, true)
 }
 
 func validateCmd(validate Validate, token string) tea.Cmd {

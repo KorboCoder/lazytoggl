@@ -22,7 +22,9 @@ To run against seeded fake data instead of the real API (no account needed):
 go run . -mock
 ```
 
-`$TOGGL_API_TOKEN` overrides the keychain if set, for headless/dev use.
+`$TOGGL_API_TOKEN` overrides the keychain if set, for headless/dev use. On Linux the
+keychain is the Secret Service (gnome-keyring or KeePassXC). Without one, lazytoggl still
+onboards but can't save the token, so set `$TOGGL_API_TOKEN` there.
 
 ## Test
 
