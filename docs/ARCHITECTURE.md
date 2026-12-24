@@ -99,14 +99,19 @@ If name does not exist as tag, one will be created automatically", with a `tag_a
 sends. So a new tag costs no request of its own, and no tags endpoint is called: the
 dialogs offer the tags of the loaded entries.
 
-**Not checked live** (each needs one real request on a test entry):
+**Checked live (2026-12-24, on a test entry):**
 
-- That a `PUT` without `tag_action` replaces the list rather than adding to it.
-- That a `PUT` with `"tags": []` clears every tag. If Toggl treats `[]` as "no
-  change", removing the last tag silently does nothing.
-- Whether a tag name differing only in case from an existing one (`Bug` vs `bug`)
-  reuses that tag or creates a second. The client dedupes ignoring case, so a
-  workspace holding both spellings would show only the first.
+- `POST` with `"tags": ["x"]` creates a tag Toggl hasn't seen, and the response
+  carries it in `tags` and `tag_ids`.
+- A `PUT` without `tag_action` replaces the list: `["a"]` then `["b"]` leaves `["b"]`.
+- A `PUT` with `"tags": []` clears every tag, and a later `GET` shows `[]`.
+- Names differing only in case are distinct tags: `["lt-check-b", "LT-CHECK-B"]`
+  came back with two `tag_ids`. The client still dedupes ignoring case, so an
+  entry holding both spellings shows one, and saving it drops the other (open bug).
+- Quota buckets: a `GET /me/…` lowered the readout from 21 to 20 while three
+  `PUT`/`POST`s to `/workspaces/…` had left it at 21, consistent with separate
+  user and workspace buckets.
+- Deleting a tag is `DELETE /workspaces/{wid}/tags/{id}`, `200`.
 
 The entry is patched from the `PUT`'s response, so a tag Toggl kept would show as kept
 rather than looking removed.
