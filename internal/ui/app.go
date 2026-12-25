@@ -241,7 +241,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				stopAt(&g.entry, msg.entry)
 				g.paused = false
 			})
-			m.entries = append([]toggl.TimeEntry{msg.entry}, m.entries...)
+			// Replaced, not added: a refresh may have brought it already.
+			if !m.patchHidden(msg.entry, false) {
+				m.replaceEntry(msg.entry)
+			}
 		})
 		m.pausedID = 0
 		m.notice = ""
@@ -285,8 +288,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Back where it was, without moving the cursor off what the user
 		// has moved on to.
 		m.keepSelection(func() {
+			// m.deleting's copy, not msg.gone: it took the changes answered
+			// while the delete was in flight (eachHidden).
+			gone, ok := m.deleting[msg.gone.entry.ID]
+			if !ok {
+				gone = msg.gone
+			}
 			delete(m.deleting, msg.gone.entry.ID)
-			m.restore(msg.gone)
+			m.restore(gone)
 		})
 		if m.quitting {
 			// The entry survives in Toggl; say so once the screen is gone.

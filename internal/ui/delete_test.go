@@ -485,6 +485,25 @@ func TestFailedDeleteKeepsCursor(t *testing.T) {
 	wantSelected(t, d, 2)
 }
 
+// Starting a timer while the running entry's delete is in flight stops it in
+// Toggl, so a delete that then fails brings it back stopped, not as a second
+// timer.
+func TestFailedDeleteAfterStartIsNotASecondTimer(t *testing.T) {
+	mock := toggl.NewMock()
+	d := newDriverWith(t, failingDeleteService{mock}, mock)
+	d.key("d") // ID1, running
+	mm, sent := d.m.Update(tickMsg(fixedNow.Add(undoGrace)))
+	d.m = mm.(Model) // the delete is sent; hold its answer
+	d.keys("c", "fresh", "enter")
+	runSkippingTicks(d, sent) // it fails
+	if e, ok := d.entryByID(1); !ok || e.Running() {
+		t.Fatalf("ID1 = %+v (listed %v), want it back and stopped", e, ok)
+	}
+	if run := d.m.runningEntry(); run == nil || run.Description != "fresh" {
+		t.Fatalf("running = %+v, want only the new timer", run)
+	}
+}
+
 func lipglossWidth(s string) int { return lipgloss.Width(s) }
 
 // A second q quits at once; a delete still unanswered is reported, since

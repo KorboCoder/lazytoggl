@@ -417,6 +417,47 @@ func TestRefreshReloadsFromService(t *testing.T) {
 	}
 }
 
+// startOvertaken starts a timer and refreshes, with the refresh's answer, which
+// already has the new entry, arriving first. It returns the start's reply.
+func startOvertaken(t *testing.T, d *driver) entryStartedMsg {
+	t.Helper()
+	e := toggl.TimeEntry{ID: 9, WorkspaceID: 1, Description: "fresh", Start: fixedNow, Duration: -1}
+	f := fixtureEntries()
+	stopAt(&f[0], e)
+	d.feed(dataLoadedMsg{entries: append([]toggl.TimeEntry{e}, f...)})
+	return entryStartedMsg{entry: e}
+}
+
+func TestStartOvertakenByRefreshListsOnce(t *testing.T) {
+	d := newDriver(t)
+	d.feed(startOvertaken(t, d))
+	n := 0
+	for _, e := range d.m.entries {
+		if e.ID == 9 {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("new entry listed %d times, want once", n)
+	}
+}
+
+// The refreshed entry can even be deleted before the start's own reply.
+func TestStartOvertakenByRefreshStaysDeleted(t *testing.T) {
+	d := newDriver(t)
+	started := startOvertaken(t, d)
+	selectEntry(d, 9)
+	d.key("d")
+	d.feed(started)
+	if _, ok := d.entryByID(9); ok {
+		t.Fatal("the start's reply brought the deleted entry back")
+	}
+	d.key("u")
+	if run := d.m.runningEntry(); run == nil || run.ID != 9 {
+		t.Fatalf("running after undo = %+v, want ID9", run)
+	}
+}
+
 // The API-error notice: a floating popup that can't be missed or silently
 // overwritten the way the one-line status can.
 
