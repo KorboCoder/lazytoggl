@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
+	"github.com/KorboCoder/lazytoggl/internal/ui/panels"
 )
 
 // gapFallback is how long o/O open on when there is no neighbour that day,
@@ -103,4 +104,19 @@ func fits(entries []toggl.TimeEntry, sel toggl.TimeEntry, start, stop, now time.
 		}
 	}
 	return true
+}
+
+// minGapRow is the shortest untracked stretch the list shows as a gap row,
+// so switching slop between entries doesn't clutter the day.
+const minGapRow = 5 * time.Minute
+
+// listGap is the rule for the list's gap rows: between above and below,
+// consecutive entries of one day, the gap is exactly what o opens on above.
+// It must start after below starts, which only rules out gapBelow's
+// fallback when both start at the same instant.
+func listGap(entries []toggl.TimeEntry, now time.Time) panels.GapFunc {
+	return func(above, below toggl.TimeEntry) (time.Time, time.Time, bool) {
+		from, to, ok := gapBelow(entries, above, now)
+		return from, to, ok && from.After(below.Start) && to.Sub(from) >= minGapRow
+	}
 }

@@ -25,10 +25,12 @@ type StartSubmitMsg struct {
 	NewProject string
 }
 
-// EditSubmitMsg asks the app to persist an edited entry. A non-empty
-// NewProject is created first and the entry saved on it.
+// EditSubmitMsg asks the app to persist Edit on entry Orig, the entry as the
+// dialog opened on it. A non-empty NewProject is created first and the entry
+// saved on it.
 type EditSubmitMsg struct {
-	Entry      toggl.TimeEntry
+	Orig       toggl.TimeEntry
+	Edit       EntryEdit
 	NewProject string
 }
 

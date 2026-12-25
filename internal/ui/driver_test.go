@@ -28,8 +28,8 @@ var fixedNow = time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
 // Delete only need the ID to resolve; Stop is different — it takes just an
 // ID and hands back whatever the mock has stored for it, so entry 1's
 // description/project below must match toggl.NewMock()'s own seed for ID 1
-// ("Writing project plan", ACME), or a pause/stop round-trip would silently
-// overwrite the fixture's description with the mock's.
+// ("Writing project plan", ACME, deep-work), or a pause/stop round-trip would
+// silently overwrite the fixture's description with the mock's.
 //
 // Row layout: 0 "Today" header · 1 running ID1 · 2 finished ID2 ·
 // 3 "Yesterday" header · 4 finished ID3. After load the cursor clamps off
@@ -37,11 +37,13 @@ var fixedNow = time.Date(2026, 7, 14, 12, 0, 0, 0, time.Local)
 func fixtureEntries() []toggl.TimeEntry {
 	return []toggl.TimeEntry{
 		{ID: 1, WorkspaceID: 1, ProjectID: 101, Description: "Writing project plan",
-			Start: fixedNow.Add(-10 * time.Minute), Duration: -1},
+			Start: fixedNow.Add(-10 * time.Minute), Duration: -1, Tags: []string{"deep-work"}},
 		{ID: 2, WorkspaceID: 1, Description: "Standup",
-			Start: fixedNow.Add(-2 * time.Hour), Stop: fixedNow.Add(-105 * time.Minute), Duration: 15 * 60},
+			Start: fixedNow.Add(-2 * time.Hour), Stop: fixedNow.Add(-105 * time.Minute), Duration: 15 * 60,
+			Tags: []string{"meeting"}},
 		{ID: 3, WorkspaceID: 1, ProjectID: 102, Description: "Yesterday task",
-			Start: fixedNow.AddDate(0, 0, -1), Stop: fixedNow.AddDate(0, 0, -1).Add(time.Hour), Duration: 3600},
+			Start: fixedNow.AddDate(0, 0, -1), Stop: fixedNow.AddDate(0, 0, -1).Add(time.Hour), Duration: 3600,
+			Tags: []string{"bug", "deep-work"}},
 	}
 }
 
@@ -81,7 +83,9 @@ func (d *driver) press(msg tea.KeyMsg) {
 	// Text typed into a dialog input only yields cursor-blink tea.Ticks;
 	// executing those would sleep ~530ms per keystroke. Only dialog keys that
 	// can emit app messages (submit/close/confirm) are worth executing.
-	if hadDialog && d.m.dialog != nil {
+	// The help popup has no input, so its commands never blink.
+	_, help := d.m.dialog.(*dialogs.Help)
+	if hadDialog && d.m.dialog != nil && !help {
 		switch msg.String() {
 		case "enter", "esc", "y", "n", "d":
 		default:
@@ -101,14 +105,18 @@ func (d *driver) exec(cmd tea.Cmd) {
 
 func (d *driver) feed(msg tea.Msg) {
 	d.t.Helper()
-	switch msg.(type) {
+	switch msg := msg.(type) {
 	case dataLoadedMsg, entryStartedMsg, entryStoppedMsg, entryPausedMsg, entryUpdatedMsg,
 		entryDeletedMsg, errMsg, projectCreatedMsg,
 		dialogs.CloseMsg, dialogs.StartSubmitMsg, dialogs.EditSubmitMsg, dialogs.LogSubmitMsg, entryLoggedMsg,
-		deleteFailedMsg:
+		deleteFailedMsg, changeDoneMsg, loadDoneMsg:
 		mm, cmd := d.m.Update(msg)
 		d.m = mm.(Model)
 		d.exec(cmd)
+	case tea.BatchMsg:
+		for _, c := range msg {
+			runSkippingTicks(d, c)
+		}
 	default:
 		// ticks, blinks, nil — the driver stays synchronous
 	}
@@ -125,12 +133,24 @@ func (d *driver) key(s string) {
 		d.press(tea.KeyMsg{Type: tea.KeyTab})
 	case "ctrl+u":
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlU})
+	case "backspace":
+		d.press(tea.KeyMsg{Type: tea.KeyBackspace})
 	case "ctrl+a":
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlA})
 	case "ctrl+x":
 		d.press(tea.KeyMsg{Type: tea.KeyCtrlX})
 	case "shift+tab":
 		d.press(tea.KeyMsg{Type: tea.KeyShiftTab})
+	case "ctrl+d":
+		d.press(tea.KeyMsg{Type: tea.KeyCtrlD})
+	case "pgdown":
+		d.press(tea.KeyMsg{Type: tea.KeyPgDown})
+	case "pgup":
+		d.press(tea.KeyMsg{Type: tea.KeyPgUp})
+	case "home":
+		d.press(tea.KeyMsg{Type: tea.KeyHome})
+	case "end":
+		d.press(tea.KeyMsg{Type: tea.KeyEnd})
 	case "up":
 		d.press(tea.KeyMsg{Type: tea.KeyUp})
 	case "down":
@@ -179,7 +199,7 @@ func (d *driver) dialogContains(want string) {
 
 func TestResumePrefillsAndStarts(t *testing.T) {
 	d := newDriver(t)
-	d.key("j") // running ID1 -> finished ID2 ("Standup")
+	d.keys("j", "j") // running ID1 -> finished ID2 ("Standup")
 	d.key("enter")
 
 	if _, ok := d.m.dialog.(*dialogs.Start); !ok {
@@ -294,7 +314,7 @@ func TestSpaceNoOpWhenIdle(t *testing.T) {
 
 func TestTimerFocusActsOnRunningEntry(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "tab") // select "Standup" in the list, then focus the Timer panel
+	d.keys("j", "j", "tab") // select "Standup" in the list, then focus the Timer panel
 
 	// e edits the running entry, not the list selection.
 	d.key("e")
@@ -398,6 +418,47 @@ func TestRefreshReloadsFromService(t *testing.T) {
 	}
 	if len(d.m.projects) != 2 {
 		t.Fatalf("projects map lost on refresh: %d entries, want the 2 fixtures kept", len(d.m.projects))
+	}
+}
+
+// startOvertaken starts a timer and refreshes, with the refresh's answer, which
+// already has the new entry, arriving first. It returns the start's reply.
+func startOvertaken(t *testing.T, d *driver) entryStartedMsg {
+	t.Helper()
+	e := toggl.TimeEntry{ID: 9, WorkspaceID: 1, Description: "fresh", Start: fixedNow, Duration: -1}
+	f := fixtureEntries()
+	stopAt(&f[0], e)
+	d.feed(dataLoadedMsg{entries: append([]toggl.TimeEntry{e}, f...)})
+	return entryStartedMsg{entry: e}
+}
+
+func TestStartOvertakenByRefreshListsOnce(t *testing.T) {
+	d := newDriver(t)
+	d.feed(startOvertaken(t, d))
+	n := 0
+	for _, e := range d.m.entries {
+		if e.ID == 9 {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("new entry listed %d times, want once", n)
+	}
+}
+
+// The refreshed entry can even be deleted before the start's own reply.
+func TestStartOvertakenByRefreshStaysDeleted(t *testing.T) {
+	d := newDriver(t)
+	started := startOvertaken(t, d)
+	selectEntry(d, 9)
+	d.key("d")
+	d.feed(started)
+	if _, ok := d.entryByID(9); ok {
+		t.Fatal("the start's reply brought the deleted entry back")
+	}
+	d.key("u")
+	if run := d.m.runningEntry(); run == nil || run.ID != 9 {
+		t.Fatalf("running after undo = %+v, want ID9", run)
 	}
 }
 

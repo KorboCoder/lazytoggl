@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -33,7 +33,6 @@ const (
 type Model struct {
 	svc  toggl.Service
 	keys keyMap
-	help help.Model
 
 	entries  []toggl.TimeEntry
 	projects map[int64]toggl.Project
@@ -45,6 +44,11 @@ type Model struct {
 	focus        int
 	dialog       dialogs.Dialog
 
+	// filter is the list's / filter: its value is the query (see rows), and
+	// filtering is set while its line is open and takes the keys.
+	filter    textinput.Model
+	filtering bool
+
 	// pausedID is the entry shown "paused" in the Timer panel: stopped via
 	// space, but kept visible (frozen clock, ⏸) until resumed or superseded
 	// by a new entry. Toggl has no native pause, so this is UI-only state
@@ -55,18 +59,29 @@ type Model struct {
 	// deletes sent but not yet answered. Both stay hidden from refreshes.
 	pending  *pendingDelete
 	deleting map[int64]deletedEntry
-	// quitting is set by q/ctrl+c while deletes are pending or in flight:
+
+	// sending is the change in flight and waiting the ones behind it, which
+	// are sent one at a time (see changes.go).
+	sending *change
+	waiting []change
+	// answered are the successful replies to changes since the load in
+	// flight was sent, which reapply puts on top of what it brings.
+	answered []tea.Msg
+
+	// quitting is set by q/ctrl+c while changes are waiting or in flight:
 	// the app quits once they're answered (a second q quits at once).
 	quitting bool
-	// quitErrs are deletes that didn't reach Toggl while quitting, reported
+	// quitErrs are changes that didn't reach Toggl while quitting, reported
 	// after the program exits (QuitError).
 	quitErrs []string
 
 	width, height int
 	now           time.Time
-	loading       bool
-	status        string
-	statusErr     bool
+	loading       bool // a load is in flight
+	// loadBeforeError is change.beforeError for the load in flight.
+	loadBeforeError bool
+	status          string
+	statusErr       bool
 
 	// notice is the floating corner popup shown when an API call fails —
 	// unlike the one-line status it can't be missed or silently overwritten
@@ -74,6 +89,16 @@ type Model struct {
 	// response, or when noticeExpiry passes.
 	notice       string
 	noticeExpiry time.Time
+
+	// quota is the service's request-budget reading as of the last API
+	// reply, or the tick that found it expired; hasQuota is false until a
+	// reply brought one. See liveQuota.
+	quota    toggl.Quota
+	hasQuota bool
+
+	// title is the terminal window title last sent; Update sends a new one
+	// only when windowTitle changes.
+	title string
 }
 
 // noticeTTL is how long the API-error popup stays up if not dismissed.
@@ -83,9 +108,9 @@ func New(svc toggl.Service) Model {
 	return Model{
 		svc:      svc,
 		keys:     defaultKeys(),
-		help:     help.New(),
 		projects: map[int64]toggl.Project{},
 		focus:    focusEntries,
+		filter:   newFilterInput(),
 		now:      time.Now(),
 		loading:  true,
 		status:   "loading…",
@@ -115,7 +140,7 @@ type entryLoggedMsg struct{ entry toggl.TimeEntry }
 type projectCreatedMsg struct {
 	project toggl.Project
 	status  string // shown while next runs: "starting…" or "saving…"
-	next    func(projectID int64) tea.Cmd
+	next    func(m Model, projectID int64) tea.Cmd
 }
 type entryDeletedMsg struct{ id int64 }
 
@@ -151,28 +176,72 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.loadCmd(true), tickCmd())
 }
 
+// Update handles msg, then keeps the list's stored scroll offset in step
+// with what View draws (so clicks hit the drawn rows) and sends the window
+// title when it changed.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	m = next.(Model)
+	m.entriesPanel.Scroll(len(m.rows()), m.listRows())
+	if t := windowTitle(m.runningEntry(), m.pausedEntry(), m.now); t != m.title {
+		m.title = t
+		cmd = tea.Batch(cmd, tea.SetWindowTitle(t))
+	}
+	return m, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if isAPIReply(msg) {
+		m.quota, m.hasQuota = m.svc.Quota()
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = msg.Width
+		if h, ok := m.dialog.(*dialogs.Help); ok {
+			h.Resize(msg.Width, msg.Height)
+		}
+		// The filter line scrolls within the panel: prompt and cursor aside.
+		// Re-placing the cursor rescrolls the text to the new width.
+		m.filter.Width = theme.PanelInnerWidth(m.entriesWidth()) - lipgloss.Width(m.filter.Prompt) - 1
+		m.filter.SetCursor(m.filter.Position())
 		return m, nil
 
 	case tickMsg:
 		m.now = time.Time(msg)
+		// The reading was the tightest bucket; past its reset another may
+		// still limit, and the service knows it without a request.
+		if _, ok := m.liveQuota(); m.hasQuota && !ok {
+			m.quota, m.hasQuota = m.svc.Quota()
+		}
 		if m.notice != "" && m.now.After(m.noticeExpiry) {
 			m.notice = ""
 		}
 		// The grace period is over: send the delete (1 request).
 		if p := m.pending; p != nil && !m.now.Before(p.deadline) {
-			return m, tea.Batch(tickCmd(), m.commitPending())
+			cmd := m.commitPending()
+			return m, tea.Batch(tickCmd(), cmd)
 		}
 		return m, tickCmd()
 
+	case changeDoneMsg:
+		return m.changeDone(msg.reply)
+
+	case loadDoneMsg:
+		next, cmd := m.update(msg.reply)
+		m = next.(Model)
+		m.loading = false // a failed load too
+		m.answered = nil
+		return m, cmd
+
 	case dataLoadedMsg:
 		m.loading = false
-		m.notice = ""
-		m.entries = m.withoutDeleted(msg.entries)
+		if !m.loadBeforeError {
+			m.notice = ""
+		}
+		m.keepSelection(func() {
+			m.entries = m.withoutDeleted(msg.entries)
+			m.reapply(msg.entries)
+		})
 		// A refresh reuses the session's project map (projects rarely change
 		// and every request counts against the hourly quota); msg.projects
 		// is non-nil only when they were fetched. Merged, not replaced, so a
@@ -183,33 +252,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.projectsLoaded = true
 		}
-		m.setStatus("", false)
-		m.clampCursor()
+		if m.sending == nil { // else it says what is being sent
+			m.setStatus("", false)
+		}
 		return m, nil
 
 	case entryStartedMsg:
-		// Toggl stops the running entry when a new one starts; mirror that
-		// locally instead of refetching.
-		for i := range m.entries {
-			stopAt(&m.entries[i], msg.entry)
-		}
-		// Hidden copies too, so an undo doesn't bring back a second timer
-		// or re-pause an entry the new start superseded.
-		m.eachHidden(func(g *deletedEntry) {
-			stopAt(&g.entry, msg.entry)
-			g.paused = false
+		m.keepSelection(func() {
+			m.addStarted(msg.entry)
+			// The new timer supersedes a pause, a hidden one too.
+			m.eachHidden(func(g *deletedEntry) { g.paused = false })
 		})
-		m.entries = append([]toggl.TimeEntry{msg.entry}, m.entries...)
 		m.pausedID = 0
 		m.notice = ""
-		m.setStatus("timer started", false)
-		m.clampCursor()
+		m.setStatus("timer started"+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case entryStoppedMsg:
-		if !m.patchHidden(msg.entry, false) {
-			m.replaceEntry(msg.entry)
-		}
+		m.patch(msg.entry)
 		m.notice = ""
 		m.setStatus("timer stopped", false)
 		return m, nil
@@ -232,56 +292,45 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if prev, ok := m.entryByID(msg.entry.ID); ok {
 			prevStart = prev.Start
 		}
-		m.replaceEntry(msg.entry)
 		// An edit can move the entry to another day; keep it selected.
-		m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), msg.entry.ID)
+		m.keepSelection(func() { m.replaceEntry(msg.entry) })
+		m.selectEntry(msg.entry.ID)
 		m.notice = ""
-		m.setStatus(savedStatus(msg.entry, prevStart, m.now), false)
+		m.setStatus(savedStatus(msg.entry, prevStart, m.now)+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case deleteFailedMsg:
-		delete(m.deleting, msg.gone.entry.ID)
-		if m.quitting {
-			// The entry survives in Toggl; say so once the screen is gone.
-			m.quitErrs = append(m.quitErrs, fmt.Sprintf("couldn't delete %q (%v): it's still in Toggl",
-				label(msg.gone.entry), msg.err))
-			return m, m.quitWhenDone()
-		}
 		// Back where it was, without moving the cursor off what the user
 		// has moved on to.
-		sel, hasSel := m.entriesPanel.Selected(panels.BuildRows(m.entries, m.now))
-		m.restore(msg.gone)
-		if hasSel && sel.Kind == panels.RowEntry {
-			m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), sel.Entry.ID)
-		}
-		return m.Update(errMsg{msg.err})
+		m.keepSelection(func() {
+			// m.deleting's copy, not msg.gone: it took the changes answered
+			// while the delete was in flight (eachHidden).
+			gone, ok := m.deleting[msg.gone.entry.ID]
+			if !ok {
+				gone = msg.gone
+			}
+			delete(m.deleting, msg.gone.entry.ID)
+			m.restore(gone)
+		})
+		return m.update(errMsg{msg.err})
 
 	case entryDeletedMsg:
-		delete(m.deleting, msg.id)
-		if m.quitting {
-			return m, m.quitWhenDone()
-		}
-		for i := range m.entries {
-			if m.entries[i].ID == msg.id {
-				m.entries = append(m.entries[:i], m.entries[i+1:]...)
-				break
-			}
-		}
-		if msg.id == m.pausedID {
-			m.pausedID = 0
-		}
+		// The entry left the list at d; now its slot frees up.
+		m.keepSelection(func() { delete(m.deleting, msg.id) })
 		m.notice = ""
 		m.setStatus("entry deleted", false)
-		m.clampCursor()
 		return m, nil
 
 	case errMsg:
-		m.loading = false
 		text := msg.err.Error()
 		var create createProjectError
 		switch {
 		case errors.Is(msg.err, toggl.ErrRateLimited):
-			text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. Wait a bit before retrying."
+			then := "Wait a bit before retrying."
+			if q, ok := m.liveQuota(); ok {
+				then = "The quota resets in " + untilText(q.ResetsAt.Sub(m.now)) + "."
+			}
+			text = "Rate limited by Toggl — the Free plan allows 30 requests/hour. " + then
 		case errors.Is(msg.err, toggl.ErrForbidden) && errors.As(msg.err, &create):
 			text = "Toggl refused to create the project — this workspace may only let admins create projects. Nothing was saved."
 		case errors.Is(msg.err, toggl.ErrForbidden):
@@ -289,6 +338,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.notice = text
 		m.noticeExpiry = m.now.Add(noticeTTL)
+		m.markBeforeError()
 		m.setStatus(msg.err.Error(), true)
 		return m, nil
 
@@ -298,57 +348,79 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case dialogs.StartSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			req := msg.Req
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "starting…", func(id int64) tea.Cmd {
-				req.ProjectID = id
+		cmd := m.enqueue(saveChange("start "+quoted(msg.Req.Description), "starting…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				req := msg.Req
+				if project != 0 {
+					req.ProjectID = project
+				}
 				return m.startCmd(req)
-			})
-		}
-		m.setStatus("starting…", false)
-		return m, m.startCmd(msg.Req)
+			}))
+		return m, cmd
 
 	case projectCreatedMsg:
 		// Added before the entry is saved, so a failed save can reuse it.
 		m.projects[msg.project.ID] = msg.project
 		m.setStatus(msg.status, false)
-		return m, msg.next(msg.project.ID)
+		return m, msg.next(m, msg.project.ID)
 
 	case dialogs.LogSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			req := msg.Req
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "logging…", func(id int64) tea.Cmd {
-				req.ProjectID = id
+		cmd := m.enqueue(saveChange("log "+quoted(msg.Req.Description), "logging…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				req := msg.Req
+				if project != 0 {
+					req.ProjectID = project
+				}
 				return m.logCmd(req)
-			})
-		}
-		m.setStatus("logging…", false)
-		return m, m.logCmd(msg.Req)
+			}))
+		return m, cmd
 
 	case entryLoggedMsg:
-		m.replaceEntry(msg.entry)
-		m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), msg.entry.ID)
+		m.keepSelection(func() { m.replaceEntry(msg.entry) })
+		m.selectEntry(msg.entry.ID)
 		m.notice = ""
-		m.setStatus(loggedStatus(msg.entry, m.now), false)
+		m.setStatus(loggedStatus(msg.entry, m.now)+m.hiddenNote(msg.entry), false)
 		return m, nil
 
 	case dialogs.EditSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			entry := msg.Entry
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "saving…", func(id int64) tea.Cmd {
-				entry.ProjectID = id
-				return m.updateCmd(entry)
-			})
-		}
-		m.setStatus("saving…", false)
-		return m, m.updateCmd(msg.Entry)
+		cmd := m.enqueue(saveChange("edit "+quoted(msg.Orig.Description), "saving…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				edit := msg.Edit
+				if project != 0 {
+					edit.ProjectID = &project
+				}
+				// On the entry as it is now: a stop or a refresh may have
+				// changed it since the dialog opened. A refresh may also
+				// have dropped it from the list.
+				e, ok := m.current(msg.Orig.ID)
+				if !ok {
+					e = msg.Orig
+				}
+				return m.updateCmd(edit.Apply(e))
+			}))
+		return m, cmd
 
 	case tea.KeyMsg:
+		// Keys that arrive in one read (key repeat, tmux send-keys, a slow
+		// link) come as one multi-rune msg, which no binding matches. So
+		// does a paste without bracketed paste, so outside text inputs only
+		// a held key or navigation keys are pressed one at a time; any other
+		// burst may be text, which must not run commands.
+		if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 && !msg.Paste && m.dialog == nil && !m.filtering {
+			if !isKeyBurst(msg.Runes) {
+				return m, nil
+			}
+			var cmds []tea.Cmd
+			var next tea.Model = m
+			for _, r := range msg.Runes {
+				var cmd tea.Cmd
+				next, cmd = next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: msg.Alt})
+				cmds = append(cmds, cmd)
+			}
+			return next, tea.Batch(cmds...)
+		}
 		// While quitting, only a second q/ctrl+c acts (quitting at once):
 		// anything else could start work that would be dropped on exit.
 		if m.quitting {
@@ -365,7 +437,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dialog, cmd = m.dialog.Update(msg)
 			return m, cmd
 		}
+		if m.filtering {
+			return m.handleFilterKey(msg)
+		}
 		return m.handleKey(msg)
+
+	case tea.MouseMsg:
+		if m.dialog != nil || m.quitting {
+			return m, nil
+		}
+		return m.handleMouse(msg)
 
 	default:
 		// Everything else (e.g. cursor blink) belongs to the open dialog.
@@ -379,18 +460,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	rows := panels.BuildRows(m.entries, m.now)
+	rows := m.rows()
 
 	switch {
 	case msg.String() == "esc":
-		m.notice = ""
+		// The topmost thing goes first: the floating error popup, then the
+		// filter.
+		if m.notice != "" {
+			m.notice = ""
+		} else if m.query() != "" {
+			m.clearFilter()
+		}
 		return m, nil
+
+	case key.Matches(msg, m.keys.Filter):
+		return m.openFilter()
 
 	case key.Matches(msg, m.keys.Quit):
 		return m.quit()
 
 	case key.Matches(msg, m.keys.Help):
-		m.help.ShowAll = !m.help.ShowAll
+		m.dialog = dialogs.NewHelp(m.keys.helpSections(), m.width, m.height)
 		return m, nil
 
 	case key.Matches(msg, m.keys.Tab):
@@ -402,7 +492,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.Refresh):
+		if m.loading {
+			return m, nil // one is on its way
+		}
 		m.loading = true
+		m.loadBeforeError = false
+		m.answered = nil
 		m.setStatus("refreshing…", false)
 		return m, m.loadCmd(!m.projectsLoaded)
 
@@ -414,6 +509,30 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.entriesPanel.Move(rows, 1)
 		return m, nil
 
+	case key.Matches(msg, m.keys.Top):
+		m.entriesPanel.Top(rows)
+		return m, nil
+
+	case key.Matches(msg, m.keys.Bottom):
+		m.entriesPanel.Bottom(rows)
+		return m, nil
+
+	case key.Matches(msg, m.keys.HalfDown), key.Matches(msg, m.keys.HalfUp):
+		dir := 1
+		if key.Matches(msg, m.keys.HalfUp) {
+			dir = -1
+		}
+		m.entriesPanel.Page(rows, m.listRows(), dir)
+		return m, nil
+
+	case key.Matches(msg, m.keys.NextDay):
+		m.entriesPanel.Day(rows, 1)
+		return m, nil
+
+	case key.Matches(msg, m.keys.PrevDay):
+		m.entriesPanel.Day(rows, -1)
+		return m, nil
+
 	case key.Matches(msg, m.keys.Space):
 		// Pause/resume toggles whatever the Timer panel is already showing.
 		// Toggl has no real pause, so pausing stops the entry via the API
@@ -422,21 +541,21 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// panel is idle — space never reaches into history to resume
 		// something that wasn't already active or paused.
 		if run := m.runningEntry(); run != nil {
-			m.setStatus("pausing…", false)
-			return m, m.pauseCmd(run.ID)
+			cmd := m.enqueue(stopChange("pause", "pausing…", *run, Model.pauseCmd))
+			return m, cmd
 		}
 		if p := m.pausedEntry(); p != nil {
-			m.setStatus("resuming…", false)
-			return m, m.startCmd(toggl.StartRequest{Description: p.Description, ProjectID: p.ProjectID})
+			cmd := m.enqueue(resumeChange(*p))
+			return m, cmd
 		}
 		return m, nil
 
 	case key.Matches(msg, m.keys.Create):
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList())
+		m.dialog = dialogs.NewStart("Start entry", "", 0, nil, m.projectList(), m.entries)
 		return m, textinput.Blink
 
 	case key.Matches(msg, m.keys.Log):
-		m.dialog = dialogs.NewLog(m.now, m.projectList())
+		m.dialog = dialogs.NewLog(m.now, m.projectList(), m.entries)
 		return m, textinput.Blink
 
 	case key.Matches(msg, m.keys.GapBelow), key.Matches(msg, m.keys.GapAbove):
@@ -447,7 +566,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Edit):
 		if e := m.actionTarget(rows); e != nil {
-			m.dialog = dialogs.NewEdit(*e, m.now, m.projectList())
+			m.dialog = dialogs.NewEdit(*e, m.now, m.projectList(), m.entries)
 			return m, textinput.Blink
 		}
 		return m, nil
@@ -460,9 +579,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case key.Matches(msg, m.keys.Undo):
 		if p := m.pending; p != nil {
-			m.pending = nil
-			m.restore(p.deletedEntry)
-			m.entriesPanel.SelectID(panels.BuildRows(m.entries, m.now), p.entry.ID)
+			m.keepSelection(func() {
+				m.pending = nil
+				m.restore(p.deletedEntry)
+			})
+			m.selectEntry(p.entry.ID)
 		}
 		return m, nil
 	}
@@ -477,6 +598,9 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	row, ok := m.entriesPanel.Selected(rows)
+	if ok && row.Kind == panels.RowGap {
+		return m.logGap(row)
+	}
 	if !ok || row.Kind != panels.RowEntry {
 		return m, nil
 	}
@@ -488,7 +612,7 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		}
 		gap, side = gapAbove, "above"
 	}
-	start, stop, ok := gap(m.entries, row.Entry, m.now)
+	start, stop, ok := gap(m.taken(), row.Entry, m.now)
 	if !ok {
 		desc := row.Entry.Description
 		if desc == "" {
@@ -497,9 +621,18 @@ func (m Model) openGap(rows []panels.Row, above bool) (tea.Model, tea.Cmd) {
 		m.setStatus(fmt.Sprintf("no gap %s \"%s\"", side, desc), false)
 		return m, nil
 	}
-	m.dialog = dialogs.NewLogAt(start, stop, m.now, m.projectList())
+	m.dialog = dialogs.NewLogAt(start, stop, m.now, m.projectList(), m.entries)
 	return m, textinput.Blink
 }
+
+// logGap opens the log dialog on a gap row's span: enter, o, and O agree.
+func (m Model) logGap(row panels.Row) (tea.Model, tea.Cmd) {
+	m.dialog = dialogs.NewLogAt(row.From, row.To, m.now, m.projectList(), m.entries)
+	return m, textinput.Blink
+}
+
+// gapHint is the status for e and d on a gap row, which has no entry.
+const gapHint = "untracked gap · enter logs it"
 
 // actionTarget is the entry e/d act on: whatever the Timer panel is showing
 // (running, else paused) when it's focused, otherwise the list selection.
@@ -514,9 +647,13 @@ func (m *Model) actionTarget(rows []panels.Row) *toggl.TimeEntry {
 		m.setStatus("no timer running", false)
 		return nil
 	}
-	if row, ok := m.entriesPanel.Selected(rows); ok && row.Kind == panels.RowEntry {
+	row, ok := m.entriesPanel.Selected(rows)
+	switch {
+	case ok && row.Kind == panels.RowEntry:
 		e := row.Entry
 		return &e
+	case ok && row.Kind == panels.RowGap:
+		m.setStatus(gapHint, false)
 	}
 	return nil
 }
@@ -526,23 +663,26 @@ func (m *Model) actionTarget(rows []panels.Row) *toggl.TimeEntry {
 func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 	if m.focus == focusTimer {
 		if run := m.runningEntry(); run != nil {
-			m.setStatus("stopping…", false)
-			return m, m.stopCmd(run.ID)
+			cmd := m.enqueue(stopChange("stop", "stopping…", *run, Model.stopCmd))
+			return m, cmd
 		}
-		m.dialog = dialogs.NewStart("Start entry", "", 0, m.projectList())
+		m.dialog = dialogs.NewStart("Start entry", "", 0, nil, m.projectList(), m.entries)
 		return m, textinput.Blink
 	}
 
 	row, ok := m.entriesPanel.Selected(rows)
+	if ok && row.Kind == panels.RowGap {
+		return m.logGap(row)
+	}
 	if !ok || row.Kind != panels.RowEntry {
 		return m, nil
 	}
 	if row.Entry.Running() {
-		m.setStatus("stopping…", false)
-		return m, m.stopCmd(row.Entry.ID)
+		cmd := m.enqueue(stopChange("stop", "stopping…", row.Entry, Model.stopCmd))
+		return m, cmd
 	}
 	m.dialog = dialogs.NewStart("Resume entry", row.Entry.Description,
-		row.Entry.ProjectID, m.projectList())
+		row.Entry.ProjectID, row.Entry.Tags, m.projectList(), m.entries)
 	return m, textinput.Blink
 }
 
@@ -567,19 +707,39 @@ func (m Model) View() string {
 			statusLine += theme.MutedStyle.Render(" · " + hint)
 		}
 	}
-	helpView := m.help.View(m.keys)
-	bottomH := lipgloss.Height(statusLine) + lipgloss.Height(helpView)
-
-	const timerH = 3
-	entriesH := m.height - timerH - bottomH
-	if entriesH < 5 {
-		entriesH = 5
+	// The quota goes right-aligned, but only beside the whole status and
+	// hint: on a narrow line it's dropped before either is shortened.
+	if q := m.quotaView(); q != "" {
+		if gap := m.width - 1 - lipgloss.Width(statusLine) - lipgloss.Width(q); gap >= 2 {
+			statusLine += strings.Repeat(" ", gap) + q
+		}
 	}
+	helpView := " " + m.helpLine(m.width-1)
+	entriesH := m.entriesHeight()
 
-	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.projects, m.now, m.width, m.focus == focusTimer)
-	rows := panels.BuildRows(m.entries, m.now)
-	entriesView := m.entriesPanel.View(rows, m.projects, m.now, m.width, entriesH,
-		m.loading, m.focus == focusEntries)
+	timer := panels.Timer(m.runningEntry(), m.pausedEntry(), m.todayTotal(), m.projects, m.now, m.width, m.focus == focusTimer)
+	rows := m.rows()
+	entriesW := m.entriesWidth()
+	filter := panels.ListFilter{Query: m.query()}
+	if m.filtering {
+		filter.Input = m.filter.View()
+	}
+	entriesView := m.entriesPanel.View(rows, m.projects, m.now, entriesW, entriesH,
+		m.loading, m.focus == focusEntries, filter)
+	if entriesW < m.width {
+		day := m.now
+		switch row, ok := m.entriesPanel.Selected(rows); {
+		case ok && row.Kind == panels.RowEntry:
+			day = row.Entry.Start
+		case ok && row.Kind == panels.RowGap:
+			day = row.From
+		}
+		// The summary counts what the list shows: under /acme, "ACME this week".
+		s := panels.Summarize(m.listed(), m.projects, day, m.now)
+		s.Filtered = filter.Query != ""
+		summary := panels.SummaryView(s, m.now, panels.SummaryWidth, entriesH, m.loading)
+		entriesView = lipgloss.JoinHorizontal(lipgloss.Top, entriesView, summary)
+	}
 
 	view := lipgloss.JoinVertical(lipgloss.Left, timer, entriesView, statusLine, helpView)
 
@@ -594,6 +754,91 @@ func (m Model) View() string {
 		}
 	}
 	return view
+}
+
+// todayTotal is the Timer panel's "today": every loaded entry that starts
+// today, listed or not, as the unfiltered Today header counts them.
+func (m Model) todayTotal() time.Duration {
+	var d time.Duration
+	for _, e := range m.entries {
+		if sameDay(e, m.now) {
+			d += e.Elapsed(m.now)
+		}
+	}
+	return d
+}
+
+// timerH is the Timer panel's height; the Entries panel starts below it.
+const timerH = 3
+
+// entriesHeight is the Entries panel's height: what the Timer panel, the
+// status line, and the help line leave. View, paging, and the mouse all
+// measure the list with it.
+func (m Model) entriesHeight() int { return max(m.height-timerH-2, 5) }
+
+// listRows is how many rows the Entries panel shows.
+func (m Model) listRows() int { return panels.ListRows(m.entriesHeight(), m.filtering) }
+
+// handleMouse: the wheel moves the list selection; a left click selects the
+// entry under it or focuses the panel under it. Rows are hit-tested by the
+// panel from the offset it drew with.
+func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	rows := m.rows()
+	switch {
+	case msg.Button == tea.MouseButtonWheelUp:
+		m.entriesPanel.Move(rows, -1)
+	case msg.Button == tea.MouseButtonWheelDown:
+		m.entriesPanel.Move(rows, 1)
+	case msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress:
+	case msg.Y < timerH:
+		// The filter line keeps focus on the list while it is open.
+		if !m.filtering {
+			m.focus = focusTimer
+		}
+	case msg.X < m.entriesWidth() && msg.Y < timerH+m.entriesHeight():
+		i, ok := m.entriesPanel.RowAt(rows, msg.Y-timerH, m.listRows())
+		if ok && rows[i].Kind != panels.RowHeader {
+			m.entriesPanel.Cursor = i
+		} else if m.filtering {
+			return m, nil // the filter line, or the panel's border
+		}
+		m.focus = focusEntries
+	}
+	return m, nil
+}
+
+// isKeyBurst is whether runes that came as one msg are keys, not text: one
+// key repeated, or only the list's navigation keys, which change nothing.
+func isKeyBurst(runes []rune) bool {
+	repeated, nav := true, true
+	for _, r := range runes {
+		repeated = repeated && r == runes[0]
+		nav = nav && strings.ContainsRune("jkgG[]", r)
+	}
+	return repeated || nav
+}
+
+// windowTitle is the terminal title: the Timer panel's entry with its
+// elapsed time to the minute, so it changes at most once a minute.
+func windowTitle(running, paused *toggl.TimeEntry, now time.Time) string {
+	icon, e := "▶", running
+	if e == nil {
+		icon, e = "⏸", paused
+	}
+	if e == nil {
+		return "lazytoggl"
+	}
+	d := max(e.Elapsed(now), 0).Truncate(time.Minute)
+	clock := fmt.Sprintf("%02d:%02d", int(d/time.Hour), int(d/time.Minute)%60)
+	// The title goes out inside an OSC sequence: a control character in the
+	// description (ESC, BEL, C1) could end it early and inject another.
+	desc := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, label(*e))
+	return fmt.Sprintf("%s %s %s · lazytoggl", icon, clock, desc)
 }
 
 // noticeView renders the floating API-error popup for the top-right corner.
@@ -615,13 +860,83 @@ func (m Model) noticeView() string {
 
 // Helpers.
 
+// isAPIReply reports whether msg answers a service call, after which the
+// service may hold a new quota reading.
+func isAPIReply(msg tea.Msg) bool {
+	switch msg.(type) {
+	case dataLoadedMsg, entryStartedMsg, entryStoppedMsg, entryPausedMsg, entryUpdatedMsg,
+		entryLoggedMsg, projectCreatedMsg, entryDeletedMsg, deleteFailedMsg, errMsg:
+		return true
+	}
+	return false
+}
+
+// liveQuota is the quota reading while it's current. Past its reset time
+// the number is stale, so it's dropped until a tick re-reads the service or
+// the next reply brings one.
+func (m Model) liveQuota() (toggl.Quota, bool) {
+	return m.quota, m.hasQuota && m.now.Before(m.quota.ResetsAt)
+}
+
+const (
+	quotaLow      = 10 // and below: the reset time shows, in amber
+	quotaCritical = 3  // and below: red
+)
+
+// quotaView is the status line's quota, coloured by how much is left; ""
+// without a current reading.
+func (m Model) quotaView() string {
+	q, ok := m.liveQuota()
+	if !ok {
+		return ""
+	}
+	text := fmt.Sprintf("%d req left", q.Remaining)
+	style := theme.MutedStyle
+	if q.Remaining <= quotaLow {
+		text += " · resets " + untilText(q.ResetsAt.Sub(m.now))
+		style = lipgloss.NewStyle().Foreground(theme.Amber)
+	}
+	if q.Remaining <= quotaCritical {
+		style = theme.ErrStyle
+	}
+	return style.Render(text)
+}
+
+// untilText is a countdown in whole minutes rounded up, or in seconds for
+// the last minute.
+func untilText(d time.Duration) string {
+	if secs := int((d + time.Second - 1) / time.Second); secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	return fmt.Sprintf("%dm", int((d+time.Minute-1)/time.Minute))
+}
+
 func (m *Model) setStatus(s string, isErr bool) {
 	m.status = s
 	m.statusErr = isErr
 }
 
-func (m *Model) clampCursor() {
-	m.entriesPanel.Clamp(panels.BuildRows(m.entries, m.now))
+// keepSelection runs change, which alters the list's rows, and keeps the
+// selection on the same entry, or the nearest one when change removed it,
+// rather than on the same row index (see panels.Entries.Follow).
+func (m *Model) keepSelection(change func()) {
+	before := m.rows()
+	change()
+	m.entriesPanel.Follow(before, m.rows())
+}
+
+// selectEntry moves the cursor onto entry id, if it is listed.
+func (m *Model) selectEntry(id int64) {
+	m.entriesPanel.SelectID(m.rows(), id)
+}
+
+// entriesWidth is the Entries panel's width, which the Summary panel shares
+// on wide terminals.
+func (m Model) entriesWidth() int {
+	if panels.SummaryFits(m.width) {
+		return m.width - panels.SummaryWidth
+	}
+	return m.width
 }
 
 // savedStatus is the status after an edit. An entry whose start was moved
@@ -734,7 +1049,7 @@ func (m Model) projectName(id int64) string {
 // of two against the hourly quota.
 func (m Model) loadCmd(withProjects bool) tea.Cmd {
 	svc := m.svc
-	return func() tea.Msg {
+	load := func() tea.Msg {
 		ctx := context.Background()
 		entries, err := svc.RecentEntries(ctx)
 		if err != nil {
@@ -751,6 +1066,7 @@ func (m Model) loadCmd(withProjects bool) tea.Cmd {
 		}
 		return msg
 	}
+	return func() tea.Msg { return loadDoneMsg{load()} }
 }
 
 // createProjectError marks a failure to create a project, so the notice can
@@ -768,7 +1084,7 @@ func (e createProjectError) Unwrap() error { return e.err }
 
 // createProjectCmd creates a project for an entry being saved (1 request);
 // next then saves the entry with it.
-func (m Model) createProjectCmd(name, status string, next func(int64) tea.Cmd) tea.Cmd {
+func (m Model) createProjectCmd(name, status string, next func(Model, int64) tea.Cmd) tea.Cmd {
 	svc := m.svc
 	return func() tea.Msg {
 		p, err := svc.CreateProject(context.Background(), name)
@@ -836,35 +1152,31 @@ func (m Model) updateCmd(entry toggl.TimeEntry) tea.Cmd {
 	}
 }
 
-// quit quits, but first sends a pending delete and waits for deletes in
-// flight, so a delete the user made is never silently dropped. A second
-// q/ctrl+c while waiting quits at once.
+// quit quits, but first sends a pending delete and waits for the changes
+// waiting or in flight, so none is silently dropped. A load is not waited
+// for. A second q/ctrl+c while waiting quits at once.
 func (m Model) quit() (tea.Model, tea.Cmd) {
 	if m.quitting {
-		for _, g := range m.deleting {
-			m.quitErrs = append(m.quitErrs, fmt.Sprintf("quit before Toggl answered: %q may still be in Toggl", label(g.entry)))
+		if m.sending != nil {
+			m.quitErrs = append(m.quitErrs, "quit before Toggl answered: "+m.sending.what+" may not have gone through")
+		}
+		for _, c := range m.waiting {
+			m.quitErrs = append(m.quitErrs, "not sent: "+c.what)
 		}
 		return m, tea.Quit
 	}
-	if m.pending == nil && len(m.deleting) == 0 {
+	cmd := m.commitPending()
+	if m.sending == nil {
 		return m, tea.Quit
 	}
 	m.quitting = true
 	m.dialog = nil
-	return m, m.commitPending()
+	return m, cmd
 }
 
-const quittingStatus = "deleting before quitting… (q again to quit now)"
+const quittingStatus = "saving before quitting… (q again to quit now)"
 
-// quitWhenDone quits once no delete is in flight.
-func (m Model) quitWhenDone() tea.Cmd {
-	if len(m.deleting) == 0 {
-		return tea.Quit
-	}
-	return nil
-}
-
-// QuitError describes deletes that didn't reach Toggl while quitting, for
+// QuitError describes changes that didn't reach Toggl while quitting, for
 // printing after the program exits; "" when there were none.
 func (m Model) QuitError() string {
 	return strings.Join(m.quitErrs, "\n")
@@ -875,8 +1187,10 @@ func (m Model) QuitError() string {
 func (m Model) deleteWithUndo(e toggl.TimeEntry) (tea.Model, tea.Cmd) {
 	cmd := m.commitPending()
 	gone := deletedEntry{entry: e, paused: e.ID == m.pausedID}
-	m.hide(e.ID)
-	m.pending = &pendingDelete{deletedEntry: gone, deadline: m.now.Add(undoGrace)}
+	m.keepSelection(func() {
+		m.pending = &pendingDelete{deletedEntry: gone, deadline: m.now.Add(undoGrace)}
+		m.hide(e.ID)
+	})
 	return m, cmd
 }
 
@@ -949,7 +1263,6 @@ func (m *Model) hide(id int64) {
 	if id == m.pausedID {
 		m.pausedID = 0
 	}
-	m.clampCursor()
 }
 
 // restore puts a hidden entry back as it was.
@@ -958,10 +1271,9 @@ func (m *Model) restore(gone deletedEntry) {
 	if gone.paused {
 		m.pausedID = gone.entry.ID
 	}
-	m.clampCursor()
 }
 
-// commitPending sends the pending delete, if any, and returns its request.
+// commitPending makes the pending delete, if any, a change to send.
 func (m *Model) commitPending() tea.Cmd {
 	p := m.pending
 	if p == nil {
@@ -972,7 +1284,11 @@ func (m *Model) commitPending() tea.Cmd {
 		m.deleting = map[int64]deletedEntry{}
 	}
 	m.deleting[p.entry.ID] = p.deletedEntry
-	return m.deleteCmd(p.deletedEntry)
+	gone := p.deletedEntry
+	return m.enqueue(change{
+		what: "delete " + quoted(gone.entry.Description), failed: ": it's still in Toggl",
+		build: func(m Model) tea.Cmd { return m.deleteCmd(gone) },
+	})
 }
 
 func (m Model) deleteCmd(gone deletedEntry) tea.Cmd {

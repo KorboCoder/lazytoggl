@@ -16,7 +16,7 @@ import (
 
 func TestStartDialogShowsResumedProject(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "enter") // resume ID3
+	d.keys("]", "enter") // resume ID3
 	d.dialogContains("Resume entry")
 	d.dialogContains("project")
 	d.dialogContains("Internal")
@@ -51,7 +51,7 @@ func TestStartPickProjectFromRow(t *testing.T) {
 // esc in the row's picker picks nothing, so focus stays on the project row.
 func TestStartPickerEscKeepsProjectRow(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "enter") // resume ID3, on Internal
+	d.keys("]", "enter") // resume ID3, on Internal
 	d.keys("tab", "enter", "down", "esc")
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
@@ -170,7 +170,7 @@ func TestEditRunningFormShowsProjectRow(t *testing.T) {
 
 func TestEditEnterOnProjectRowOpensPicker(t *testing.T) {
 	d := openEditID3(t)
-	d.keys("shift+tab", "enter") // wrap back from description to project
+	d.keys("shift+tab", "shift+tab", "enter") // wrap back from description to project
 	d.dialogContains("search or create")
 	d.dialogContains("No project") // the entry has a project to remove
 }
@@ -201,7 +201,7 @@ func TestEditAtEscDoesNotOpenReview(t *testing.T) {
 func openEditID2(t *testing.T) *driver {
 	t.Helper()
 	d := newDriver(t)
-	d.keys("j", "e")
+	d.keys("j", "j", "e")
 	d.dialogContains("Standup")
 	return d
 }
@@ -222,7 +222,7 @@ func TestEditReviewShowsNewProject(t *testing.T) {
 
 // pickNoProject opens ID3's project picker and picks "No project".
 func pickNoProject(d *driver) {
-	d.keys("shift+tab", "enter", "enter")
+	d.keys("shift+tab", "shift+tab", "enter", "enter")
 }
 
 func TestEditReviewShowsProjectRemoved(t *testing.T) {
@@ -318,7 +318,7 @@ func TestProjectPopupsKeepHelpVisible(t *testing.T) {
 	e := openEditID3(t) // the edit dialog's dropdown and picker
 	e.keys(" ", "@")
 	e.dialogContains("↑/↓ choose · enter pick · esc close")
-	e.keys("esc", "shift+tab", "enter")
+	e.keys("esc", "shift+tab", "shift+tab", "enter")
 	e.dialogContains("↑/↓ choose · enter pick · esc close")
 }
 
@@ -332,7 +332,7 @@ func newUnloadedDriver(t *testing.T) *driver {
 	d.m = mm.(Model)
 	mm, _ = d.m.Update(tickMsg(fixedNow))
 	d.m = mm.(Model)
-	d.feed(errMsg{toggl.ErrRateLimited})
+	d.feed(loadDoneMsg{errMsg{toggl.ErrRateLimited}})
 	return d
 }
 
@@ -396,7 +396,7 @@ func keyEnter() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }
 // saves there, and the form is walked row by row.
 func TestEditPickFromRowKeepsFocus(t *testing.T) {
 	d := openEditID3(t)
-	d.keys("shift+tab", "enter", "acm", "enter") // project row is last
+	d.keys("shift+tab", "shift+tab", "enter", "acm", "enter") // project, before tags
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
 	d.dialogContains("ACME")

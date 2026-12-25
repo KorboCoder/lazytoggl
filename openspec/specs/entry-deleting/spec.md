@@ -60,7 +60,7 @@ A refresh during the grace period SHALL keep the pending entry hidden, even thou
 - **THEN** the refreshed list doesn't show the entry, and `u` still brings it back
 
 ### Requirement: Quitting sends a pending delete
-Quitting with `q` or `ctrl+c` during the grace period, or while a delete is in flight, SHALL send the pending delete, wait for Toggl's answers, and then quit. While waiting, the status line SHALL show `deleting before quitting… (q again to quit now)`, a second `q` or `ctrl+c` SHALL quit at once, and other keys SHALL do nothing. A delete that failed or went unanswered SHALL be reported after the app exits.
+Quitting with `q` or `ctrl+c` during the grace period, or while a delete is in flight, SHALL send the pending delete, wait for Toggl's answers, and then quit. While waiting, the status line SHALL show `saving before quitting… (q again to quit now)`, a second `q` or `ctrl+c` SHALL quit at once, and other keys SHALL do nothing. A delete that failed or went unanswered SHALL be reported after the app exits.
 
 #### Scenario: Quit right after deleting
 - **WHEN** the user deletes an entry and presses `q` at once

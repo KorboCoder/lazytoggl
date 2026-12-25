@@ -8,18 +8,18 @@ edit dialog, kept consistent with one another, and reviewed before being saved.
 ## Requirements
 
 ### Requirement: Edit form rows
-The edit dialog SHALL show the entry as rows: description, start, stop, duration, and project. Start and stop SHALL show their date read-only beside an `HH:MM` time. Duration SHALL show as `HH:MM`. The project row SHALL show the project's name, `(none)`, or `<name> (new)`. For a running entry the dialog SHALL show only description, start, and project as editable; stop SHALL be absent and duration SHALL NOT be editable.
+The edit dialog SHALL show the entry as rows: description, start, stop, duration, project, and tags. Start and stop SHALL show their date read-only beside an `HH:MM` time. Duration SHALL show as `HH:MM`. The project row SHALL show the project's name, `(none)`, or `<name> (new)`. The tags row SHALL show the entry's tags as `#name`, or `(none)`. For a running entry the dialog SHALL show only description, start, project, and tags as editable; stop SHALL be absent and duration SHALL NOT be editable.
 
 #### Scenario: Finished entry
-- **WHEN** the user opens the edit dialog on a finished entry from 14:32 to 15:47 on 2026-11-08 with project ACME
-- **THEN** the form shows description, start `Sun 08 Nov 14:32`, stop `Sun 08 Nov 15:47`, duration `01:15`, and project `ACME`
+- **WHEN** the user opens the edit dialog on a finished entry from 14:32 to 15:47 on 2026-11-08 with project ACME and tag `bug`
+- **THEN** the form shows description, start `Sun 08 Nov 14:32`, stop `Sun 08 Nov 15:47`, duration `01:15`, project `ACME`, and tags `#bug`
 
 #### Scenario: Running entry
 - **WHEN** the user opens the edit dialog on a running entry
-- **THEN** the form shows description, start, and project as editable rows, and no stop or editable duration row
+- **THEN** the form shows description, start, project, and tags as editable rows, and no stop or editable duration row
 
 ### Requirement: Form navigation
-`tab`/`down` SHALL move to the next row and `shift+tab`/`up` to the previous one, wrapping at the ends. On the description row, typing SHALL edit the text and `enter` SHALL move to the next row, unless the project dropdown is open. On a start, stop, or duration row, `enter` SHALL open that row's time field. On the project row, `enter` SHALL open the project picker.
+`tab`/`down` SHALL move to the next row and `shift+tab`/`up` to the previous one, wrapping at the ends. On the description row, typing SHALL edit the text and `enter` SHALL move to the next row, unless the project or tag dropdown is open. On a start, stop, or duration row, `enter` SHALL open that row's time field. On the project row, `enter` SHALL open the project picker. On the tags row, `enter` SHALL open the tag checklist.
 
 #### Scenario: Enter on description moves on
 - **WHEN** the description row is focused and the user presses `enter`
@@ -32,6 +32,10 @@ The edit dialog SHALL show the entry as rows: description, start, stop, duration
 #### Scenario: Enter on the project row opens the picker
 - **WHEN** the project row is focused and the user presses `enter`
 - **THEN** the project picker opens with an empty search
+
+#### Scenario: Enter on the tags row opens the checklist
+- **WHEN** the tags row is focused and the user presses `enter`
+- **THEN** the tag checklist opens with an empty search
 
 ### Requirement: Time field editing
 The time field SHALL hold exactly four digits shaped `HH:MM`, with the cursor always on a digit. A digit key SHALL overwrite the digit under the cursor and advance one digit, skipping the colon. `h`/`l` SHALL move one digit, `^`/`$` to the first/last digit (`0` is a digit, so it types rather than moves), and `w`/`b` to the minutes/hours.
@@ -297,3 +301,22 @@ When an edit moves an entry's start outside the list's fetch window (earlier tha
 #### Scenario: Start unchanged
 - **WHEN** an entry's start was inside the window when the dialog opened but the window has since moved past it, and the user edits only its description and saves
 - **THEN** the status line says only that the entry was saved
+
+### Requirement: Saving changes only the edited fields
+Saving an edit SHALL change only the fields the review listed; every other field SHALL keep the value the entry has when the save is sent, including one changed after the dialog opened. If the entry was stopped meanwhile and the edited start would leave it shorter than a minute, start SHALL be 1 minute before stop.
+
+#### Scenario: Rename while pausing
+- **WHEN** the user pauses the running entry and, before Toggl answers, renames it
+- **THEN** the entry ends up stopped at the pause, with the new name
+
+#### Scenario: Refreshed while editing
+- **WHEN** a refresh brings a new project for the entry while its edit dialog is open, and the user saves a new description only
+- **THEN** the entry has the new description and the project the refresh brought
+
+#### Scenario: Clearing a field
+- **WHEN** the user removes the entry's project and every tag and saves
+- **THEN** the entry has no project and no tags
+
+#### Scenario: Start moved past the stop
+- **WHEN** a pause stops the entry at 12:00 while the user moves its start to 12:03, and the edit is saved
+- **THEN** the entry runs 11:59–12:00

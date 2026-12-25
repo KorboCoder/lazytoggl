@@ -23,7 +23,14 @@ type Mock struct {
 	projects []Project
 	nextID   int64
 	calls    map[string]int
+	// requests are when each call was made, for the simulated quota, by
+	// the clock now (time.Now; tests move it).
+	requests []time.Time
+	now      func() time.Time
 }
+
+// freePlanQuota is the Free plan's hourly request budget the mock simulates.
+const freePlanQuota = 30
 
 // Calls reports how many times the named method ("RecentEntries",
 // "Projects", …) has been invoked — lets tests assert the app's request
@@ -41,6 +48,34 @@ func (m *Mock) countCall(method string) {
 		m.calls = map[string]int{}
 	}
 	m.calls[method]++
+	m.requests = append(m.inLastHourLocked(), m.now())
+}
+
+// inLastHourLocked is the calls made in the hour up to now, oldest first.
+func (m *Mock) inLastHourLocked() []time.Time {
+	since := m.now().Add(-time.Hour)
+	for i, t := range m.requests {
+		if t.After(since) {
+			return m.requests[i:]
+		}
+	}
+	return nil
+}
+
+// Quota simulates the Free plan's sliding hour: 30 requests less the calls
+// made in the last hour, resetting when the oldest of them is an hour old.
+// It never refuses a call, so -mock can't lock the UI out.
+func (m *Mock) Quota() (Quota, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	recent := m.inLastHourLocked()
+	if len(recent) == 0 {
+		return Quota{}, false
+	}
+	return Quota{
+		Remaining: max(freePlanQuota-len(recent), 0),
+		ResetsAt:  recent[0].Add(time.Hour),
+	}, true
 }
 
 func NewMock() *Mock {
@@ -49,10 +84,10 @@ func NewMock() *Mock {
 		d := now.AddDate(0, 0, -daysAgo)
 		return time.Date(d.Year(), d.Month(), d.Day(), hour, min, 0, 0, time.Local)
 	}
-	fin := func(id, projectID int64, desc string, start time.Time, dur time.Duration) TimeEntry {
+	fin := func(id, projectID int64, desc string, start time.Time, dur time.Duration, tags ...string) TimeEntry {
 		return TimeEntry{
 			ID: id, WorkspaceID: 1, ProjectID: projectID, Description: desc,
-			Start: start, Stop: start.Add(dur), Duration: int64(dur.Seconds()),
+			Start: start, Stop: start.Add(dur), Duration: int64(dur.Seconds()), Tags: tags,
 		}
 	}
 	return &Mock{
@@ -63,19 +98,20 @@ func NewMock() *Mock {
 		},
 		entries: []TimeEntry{
 			{ID: 1, WorkspaceID: 1, ProjectID: 101, Description: "Writing project plan",
-				Start: now.Add(-12 * time.Minute), Duration: -1},
+				Start: now.Add(-12 * time.Minute), Duration: -1, Tags: []string{"deep-work"}},
 			// Today's entries sit just before the running one rather than at
 			// fixed clock times, which would be in the future in the early
 			// morning and so outside the RecentEntries window.
-			fin(2, 0, "Standup", now.Add(-150*time.Minute), 15*time.Minute),
+			fin(2, 0, "Standup", now.Add(-150*time.Minute), 15*time.Minute, "meeting"),
 			fin(3, 101, "Code review", now.Add(-100*time.Minute), 62*time.Minute),
-			fin(4, 101, "API integration spike", at(1, 9, 15), 96*time.Minute),
-			fin(5, 102, "1:1 with manager", at(1, 13, 0), 30*time.Minute),
-			fin(6, 101, "Fix flaky tests", at(1, 14, 0), 110*time.Minute),
+			fin(4, 101, "API integration spike", at(1, 9, 15), 96*time.Minute, "deep-work"),
+			fin(5, 102, "1:1 with manager", at(1, 13, 0), 30*time.Minute, "meeting"),
+			fin(6, 101, "Fix flaky tests", at(1, 14, 0), 110*time.Minute, "bug", "deep-work"),
 			fin(7, 102, "Expense reports", at(2, 11, 0), 25*time.Minute),
-			fin(8, 101, "Sprint planning", at(2, 15, 0), 55*time.Minute),
+			fin(8, 101, "Sprint planning", at(2, 15, 0), 55*time.Minute, "meeting"),
 		},
 		nextID: 1000,
+		now:    time.Now,
 	}
 }
 
@@ -138,7 +174,7 @@ func (m *Mock) Start(ctx context.Context, req StartRequest) (TimeEntry, error) {
 	m.nextID++
 	e := TimeEntry{
 		ID: m.nextID, WorkspaceID: 1, ProjectID: req.ProjectID,
-		Description: req.Description, Start: now, Duration: -1,
+		Description: req.Description, Start: now, Duration: -1, Tags: NormalizeTags(req.Tags),
 	}
 	m.entries = append(m.entries, e)
 	return e, nil
@@ -153,6 +189,7 @@ func (m *Mock) Log(ctx context.Context, req LogRequest) (TimeEntry, error) {
 	e := TimeEntry{
 		ID: m.nextID, WorkspaceID: 1, ProjectID: req.ProjectID, Description: req.Description,
 		Start: req.Start, Stop: req.Stop, Duration: int64(req.Stop.Sub(req.Start).Seconds()),
+		Tags: NormalizeTags(req.Tags),
 	}
 	m.entries = append(m.entries, e) // the running entry is left alone
 	return e, nil
@@ -188,6 +225,7 @@ func (m *Mock) Update(ctx context.Context, entry TimeEntry) (TimeEntry, error) {
 			} else {
 				entry.Duration = -1
 			}
+			entry.Tags = NormalizeTags(entry.Tags)
 			m.entries[i] = entry
 			return entry, nil
 		}

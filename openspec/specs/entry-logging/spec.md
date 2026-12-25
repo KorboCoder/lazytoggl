@@ -65,7 +65,7 @@ When opened with `m`, the dialog SHALL open with stop set to the current time ro
 - **THEN** the log dialog opens on yesterday 18:00–18:30
 
 ### Requirement: A gap never overlaps an entry
-The gap `o` or `O` opens SHALL never overlap another entry on any day, the running entry included (it runs until now). The 30-minute fallbacks SHALL stop short of entries on neighbouring days. When the gap would still overlap an entry, such as one that contains the selected entry, the dialog SHALL NOT open, as for no gap.
+The gap `o` or `O` opens SHALL never overlap another entry on any day, the running entry included (it runs until now), nor an entry whose delete can still be undone or has not been confirmed by Toggl. The 30-minute fallbacks SHALL stop short of entries on neighbouring days. When the gap would still overlap an entry, such as one that contains the selected entry, the dialog SHALL NOT open, as for no gap.
 
 #### Scenario: Fallback across midnight
 - **WHEN** the selected entry starts today at 00:10, it is today's first, and yesterday's last entry ended at 23:55
@@ -78,6 +78,10 @@ The gap `o` or `O` opens SHALL never overlap another entry on any day, the runni
 #### Scenario: Inside a longer entry
 - **WHEN** the selected entry 10:00–10:30 lies inside an entry that ran 09:00–11:00
 - **THEN** `O` opens no dialog and says there is no gap above
+
+#### Scenario: A pending delete keeps its slot
+- **WHEN** entries ran 09:00–10:00, 10:30–11:00, and 11:00–11:30, the 10:30 one was just deleted with `d`, and the user presses `O` on the 09:00 entry
+- **THEN** the log dialog opens on 10:00–10:30, not on 10:00–11:00
 
 ### Requirement: No gap to fill
 When the gap `o` or `O` would open is shorter than one minute (the entries touch or overlap), the dialog SHALL NOT open, and the status line SHALL say `no gap below "<description>"` or `no gap above "<description>"`.
@@ -120,7 +124,7 @@ The dialog's rows SHALL behave as the edit dialog's rows do for a finished entry
 - **THEN** the description is `standup`, the project row shows `Internal`, and nothing is logged
 
 ### Requirement: Logging with enter
-`enter` on the description row, while no project dropdown is open, SHALL create the finished entry in Toggl with one request (preceded by one to create a project marked `(new)`), close the dialog, and add the entry to the list. An empty description SHALL be allowed. On any other row, `enter` SHALL do what it does in the edit dialog.
+`enter` on the description row, while no project dropdown is open and no description suggestion is selected, SHALL create the finished entry in Toggl with one request (preceded by one to create a project marked `(new)`), close the dialog, and add the entry to the list. An empty description SHALL be allowed. On any other row, `enter` SHALL do what it does in the edit dialog.
 
 #### Scenario: Log the defaults
 - **WHEN** the dialog shows 11:10–11:40, the user types `standup`, and presses `enter`
@@ -134,8 +138,12 @@ The dialog's rows SHALL behave as the edit dialog's rows do for a finished entry
 - **WHEN** the stop row is focused and the user presses `enter`
 - **THEN** the stop field opens and nothing is logged
 
+#### Scenario: Enter with a suggestion selected
+- **WHEN** the description's suggestions show with `Yesterday task` on Internal selected and the user presses `enter`
+- **THEN** the description becomes `Yesterday task`, the project row shows `Internal`, and nothing is logged
+
 ### Requirement: Cancelling
-`esc` on the form SHALL close the dialog without any request when nothing differs from the defaults the dialog opened with. Otherwise it SHALL ask `Discard this entry?`, where `d` SHALL discard and close, `esc` SHALL return to the form with its values intact, and every other key SHALL do nothing. While the `@` dropdown is open, `esc` SHALL only close the dropdown.
+`esc` on the form SHALL close the dialog without any request when nothing differs from the defaults the dialog opened with. Otherwise it SHALL ask `Discard this entry?`, where `d` SHALL discard and close, `esc` SHALL return to the form with its values intact, and every other key SHALL do nothing. While the `@` dropdown or the description suggestions show, `esc` SHALL only close them.
 
 #### Scenario: Nothing changed
 - **WHEN** the user opens the dialog and presses `esc`
@@ -152,6 +160,10 @@ The dialog's rows SHALL behave as the edit dialog's rows do for a finished entry
 #### Scenario: Esc with the dropdown open
 - **WHEN** the `@` dropdown is open and the user presses `esc`
 - **THEN** only the dropdown closes, and a second `esc` shows the discard prompt
+
+#### Scenario: Esc with suggestions showing
+- **WHEN** the description's suggestions show and the user presses `esc`
+- **THEN** only the suggestions close, and a second `esc` shows the discard prompt
 
 #### Scenario: Keep editing
 - **WHEN** the user types `standup`, presses `esc`, then `esc` again
@@ -174,3 +186,10 @@ A logged entry SHALL be listed under the day of its start, in start order, with 
 #### Scenario: Logged before the window
 - **WHEN** today is Tue 10 Nov and the user logs an entry starting Mon 26 Oct
 - **THEN** the status line says it is outside the list and will drop off on refresh, and the entry is listed under Mon 26 Oct until then
+
+### Requirement: o and O on a gap row
+`o` and `O` on a gap row of the entries list SHALL open the log-entry dialog on exactly that gap, as `enter` does there.
+
+#### Scenario: O on a gap row
+- **WHEN** the gap row 10:15–11:50 is selected and the user presses `O`
+- **THEN** the log dialog opens on 10:15–11:50

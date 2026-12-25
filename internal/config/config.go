@@ -7,6 +7,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -20,6 +21,10 @@ const (
 	// EnvToken overrides the keychain when set, for headless/dev use.
 	EnvToken = "TOGGL_API_TOKEN"
 )
+
+// ErrNoKeychain means the OS keychain can't be used, such as on Linux with
+// no Secret Service provider (gnome-keyring, KeePassXC) running.
+var ErrNoKeychain = errors.New("no OS keychain available")
 
 type Config struct {
 	WorkspaceID int64 `json:"workspace_id"`
@@ -84,7 +89,8 @@ func Save(c Config) error {
 
 // LoadToken returns the API token from $TOGGL_API_TOKEN if set, otherwise
 // from the OS keychain. An empty string with a nil error means no token is
-// configured yet — the caller should run onboarding.
+// configured yet — the caller should run onboarding. Any other keychain
+// failure wraps ErrNoKeychain.
 func LoadToken() (string, error) {
 	if t := os.Getenv(EnvToken); t != "" {
 		return t, nil
@@ -94,12 +100,16 @@ func LoadToken() (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w (%v)", ErrNoKeychain, err)
 	}
 	return t, nil
 }
 
-// SaveToken stores the token in the OS keychain.
+// SaveToken stores the token in the OS keychain. A failure wraps
+// ErrNoKeychain.
 func SaveToken(token string) error {
-	return keyring.Set(keyringService, keyringUser, token)
+	if err := keyring.Set(keyringService, keyringUser, token); err != nil {
+		return fmt.Errorf("%w (%v)", ErrNoKeychain, err)
+	}
+	return nil
 }

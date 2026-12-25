@@ -27,12 +27,14 @@ type LogRequest struct {
 	Description string
 	ProjectID   int64 // 0 means no project
 	Start, Stop time.Time
+	Tags        []string
 }
 
 // StartRequest describes a new time entry to start.
 type StartRequest struct {
 	Description string
 	ProjectID   int64
+	Tags        []string
 }
 
 // Service is the seam between the UI and Toggl data. The Phase 1 prototype
@@ -55,4 +57,8 @@ type Service interface {
 	Log(ctx context.Context, req LogRequest) (TimeEntry, error)
 	Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
 	Delete(ctx context.Context, entryID int64) error
+	// Quota is the latest reading of the request budget, taken from
+	// responses already made; false until one carried it. It costs no
+	// request.
+	Quota() (Quota, bool)
 }

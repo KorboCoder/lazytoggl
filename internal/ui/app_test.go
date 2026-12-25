@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"reflect"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func waitForAll(t *testing.T, tm *teatest.TestModel, wants ...string) {
 // timer pauses via space, a new entry starts through the create dialog, and
 // the app quits cleanly.
 func TestSmoke(t *testing.T) {
-	tm := teatest.NewTestModel(t, New(toggl.NewMock()), teatest.WithInitialTermSize(90, 30))
+	tm := teatest.NewTestModel(t, noTitles{New(toggl.NewMock())}, teatest.WithInitialTermSize(90, 30))
 
 	// Seeded data appears (the "Yesterday" header renders in the same frame
 	// as the running entry and day totals).
@@ -64,4 +65,36 @@ func TestSmoke(t *testing.T) {
 
 	tm.Send(keyRune('q'))
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+}
+
+// noTitles drops the window-title commands of the model it wraps. teatest
+// turns on Bubble Tea's ANSI compressor, and Bubble Tea (v1.3.10) writes a
+// title to it without the renderer's lock, a data race the -race gate
+// catches. The app's own output has no compressor: it writes to the
+// terminal file, whose writes are synchronised.
+type noTitles struct{ tea.Model }
+
+func (n noTitles) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := n.Model.Update(msg)
+	return noTitles{m}, withoutTitles(cmd)
+}
+
+func withoutTitles(cmd tea.Cmd) tea.Cmd {
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			out := make(tea.BatchMsg, len(batch))
+			for i, c := range batch {
+				out[i] = withoutTitles(c)
+			}
+			return out
+		}
+		if msg != nil && reflect.TypeOf(msg) == titleMsgType {
+			return nil
+		}
+		return msg
+	}
 }

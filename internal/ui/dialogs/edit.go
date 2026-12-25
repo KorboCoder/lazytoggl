@@ -2,6 +2,7 @@ package dialogs
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 	rowStop
 	rowDuration
 	rowProject
+	rowTags
 )
 
 var rowLabels = map[editRow]string{
@@ -32,6 +34,7 @@ var rowLabels = map[editRow]string{
 	rowStop:        "stop",
 	rowDuration:    "duration",
 	rowProject:     "project",
+	rowTags:        "tags",
 }
 
 // Edit is the edit dialog: a form over a draft of the entry. The original
@@ -46,13 +49,21 @@ type Edit struct {
 	rows  []editRow
 	focus int
 
-	// The project: picked from the project row's picker, or by typing "@"
-	// in the description (at).
-	projects   []toggl.Project
-	project    projectChoice
-	at         atSuggest
-	pickerOpen bool
-	picker     ProjectPicker
+	// The project and tags: picked from the project row's picker and the
+	// tags row's checklist, or by typing "@" or "#" in the description
+	// (inline).
+	projects      []toggl.Project
+	project       projectChoice
+	knownTags     []string
+	tags          []string
+	inline        inlineSuggest
+	pickerOpen    bool
+	picker        ProjectPicker
+	tagPickerOpen bool
+	tagPicker     TagPicker
+	// suggest offers past entries for the description; only the log dialog
+	// has any.
+	suggest descSuggest
 
 	// fieldOpen is set while a time row's field is open over the form:
 	// dt (date + HH:MM) for start and stop, field (HH:MM) for duration.
@@ -81,18 +92,20 @@ const dayMinutes = 24 * 60
 // NewLog opens the log-entry dialog: the edit form for a new, finished
 // entry, defaulting like Toggl's manual mode to the 30 minutes ending now
 // (to the minute). The defaults are its orig, so changes() reports exactly
-// what the user changed.
-func NewLog(now time.Time, projects []toggl.Project) *Edit {
+// what the user changed. entries are the loaded ones, which the description
+// suggests from.
+func NewLog(now time.Time, projects []toggl.Project, entries []toggl.TimeEntry) *Edit {
 	// Truncate works on absolute time, so the repeated DST hour rounds right.
 	stop := now.Truncate(time.Minute).Local()
-	return NewLogAt(stop.Add(-30*time.Minute), stop, now, projects)
+	return NewLogAt(stop.Add(-30*time.Minute), stop, now, projects, entries)
 }
 
 // NewLogAt opens the log-entry dialog on start-stop exactly, seconds
 // included (o/O open it on a gap, so a logged gap meets its neighbours).
-func NewLogAt(start, stop, now time.Time, projects []toggl.Project) *Edit {
-	d := NewEdit(toggl.TimeEntry{Start: start, Stop: stop, Duration: int64(stop.Sub(start).Seconds())}, now, projects)
+func NewLogAt(start, stop, now time.Time, projects []toggl.Project, entries []toggl.TimeEntry) *Edit {
+	d := NewEdit(toggl.TimeEntry{Start: start, Stop: stop, Duration: int64(stop.Sub(start).Seconds())}, now, projects, entries)
 	d.logMode = true
+	d.suggest = newDescSuggest(entries, projects)
 	return d
 }
 
@@ -105,9 +118,13 @@ func (d *Edit) formHelp() string {
 	}
 	switch {
 	case d.logMode && d.rows[d.focus] == rowDescription:
-		return "enter log · tab next · @ project · " + esc
+		return "enter log · @ project · # tag · " + esc
+	case d.rows[d.focus] == rowDescription:
+		return "tab next · @ project · # tag · " + esc
 	case d.rows[d.focus] == rowProject:
 		return "tab next · enter pick project · " + esc
+	case d.rows[d.focus] == rowTags:
+		return "tab next · enter pick tags · " + esc
 	}
 	return "tab next · enter edit time · " + esc
 }
@@ -119,7 +136,9 @@ func (d *Edit) title() string {
 	return "Edit entry"
 }
 
-func NewEdit(entry toggl.TimeEntry, now time.Time, projects []toggl.Project) *Edit {
+// NewEdit opens the edit dialog on entry; entries are the loaded ones,
+// whose tags are offered.
+func NewEdit(entry toggl.TimeEntry, now time.Time, projects []toggl.Project, entries []toggl.TimeEntry) *Edit {
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.CharLimit = 200
@@ -134,15 +153,17 @@ func NewEdit(entry toggl.TimeEntry, now time.Time, projects []toggl.Project) *Ed
 		start: entry.Start.Local(),
 		rows:  []editRow{rowDescription, rowStart},
 
-		projects: projects,
-		project:  projectChoice{ID: entry.ProjectID},
-		at:       newAtSuggest(projects),
+		projects:  projects,
+		project:   projectChoice{ID: entry.ProjectID},
+		knownTags: knownTags(entries),
+		tags:      toggl.NormalizeTags(entry.Tags),
 	}
+	d.inline = newInlineSuggest(projects, d.knownTags)
 	if !entry.Running() {
 		d.stop = entry.Stop.Local()
 		d.rows = append(d.rows, rowStop, rowDuration)
 	}
-	d.rows = append(d.rows, rowProject)
+	d.rows = append(d.rows, rowProject, rowTags)
 	return d
 }
 
@@ -192,10 +213,34 @@ func (d *Edit) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 		}
 		return d, nil
 	}
-	// While the @ dropdown is open it owns every key, so enter picks and
-	// esc closes only the dropdown.
-	if isKey && d.rows[d.focus] == rowDescription && d.at.Open() {
+	if d.tagPickerOpen {
+		if isKey {
+			var res PickResult
+			d.tagPicker, res = d.tagPicker.Update(k)
+			if res != PickEditing {
+				d.tagPickerOpen = false
+			}
+			if res == PickPicked {
+				d.tags = d.tagPicker.Tags()
+				if d.logMode {
+					return d, d.setFocus(0)
+				}
+			}
+		}
+		return d, nil
+	}
+	// While the @ or # dropdown is open it owns every key, so enter picks
+	// and esc closes only the dropdown.
+	if isKey && d.rows[d.focus] == rowDescription && d.inline.Open() {
 		return d, d.updateAt(k)
+	}
+	if isKey && d.rows[d.focus] == rowDescription {
+		if res, ok := d.suggest.Update(k); ok {
+			if res == PickPicked {
+				d.suggest.Picked().fill(&d.desc, &d.project, &d.tags)
+			}
+			return d, nil
+		}
 	}
 	if isKey {
 		switch k.String() {
@@ -224,6 +269,10 @@ func (d *Edit) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 				d.picker = NewProjectPicker(d.projects, d.project.set())
 				d.pickerOpen = true
 				return d, nil
+			case rowTags:
+				d.tagPicker = NewTagPicker(d.knownTags, d.tags)
+				d.tagPickerOpen = true
+				return d, nil
 			}
 			d.openField()
 			return d, nil
@@ -240,16 +289,24 @@ func (d *Edit) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 	return d, cmd
 }
 
-// updateAt sends a description key through the @ suggester.
+// updateAt sends a description key through the inline dropdown, then
+// refilters the suggestions if typing changed the text (see Start.updateAt).
 func (d *Edit) updateAt(k tea.KeyMsg) tea.Cmd {
-	res, cmd := d.at.Update(&d.desc, k, d.project.set())
-	if res == PickPicked {
-		d.project = chose(d.at.Picked())
+	before := d.desc.Value()
+	res, cmd := d.inline.Update(&d.desc, k, d.project.set(), d.tags)
+	switch {
+	case res == PickPicked:
+		d.inline.Picked().apply(&d.project, &d.tags)
+	case d.inline.Open():
+		d.suggest.Close()
+	case d.desc.Value() != before:
+		d.suggest.Filter(d.desc.Value(), d.project.ID)
 	}
 	return cmd
 }
 
 func (d *Edit) setFocus(i int) tea.Cmd {
+	d.suggest.Close()
 	n := len(d.rows)
 	d.focus = ((i % n) + n) % n
 	if d.rows[d.focus] == rowDescription {
@@ -473,8 +530,14 @@ func (d *Edit) changes() []change {
 			projectLabel(projectChoice{ID: o.ProjectID}, d.projects),
 			projectLabel(d.project, d.projects)})
 	}
+	if orig := toggl.NormalizeTags(o.Tags); !slices.Equal(d.tags, orig) {
+		out = append(out, change{"tags", tagsLabel(orig, reviewWidth), tagsLabel(d.tags, reviewWidth)})
+	}
 	return out
 }
+
+// reviewWidth is the room a review line leaves after its label.
+const reviewWidth = boxWidth - 4 - 12
 
 // whenPair formats a changed time for the review: HH:MM on both sides, or
 // date and time on both sides when the date changed.
@@ -493,6 +556,11 @@ func (d *Edit) reviewView() string {
 		if c.label == "description" {
 			w := (boxWidth - 6 - 12 - 4) / 2
 			lines = append(lines, label+theme.Truncate(c.before, w)+" -> "+theme.Truncate(c.after, w))
+			continue
+		}
+		if c.label == "tags" && lipgloss.Width(c.before+" -> "+c.after) > reviewWidth {
+			// Too long for one line: the after side gets its own.
+			lines = append(lines, label+c.before, strings.Repeat(" ", 9)+"-> "+theme.Truncate(c.after, reviewWidth))
 			continue
 		}
 		lines = append(lines, label+c.before+" -> "+c.after)
@@ -515,32 +583,44 @@ func (d *Edit) description() string {
 	return desc
 }
 
-// draft is the entry as the form currently describes it.
-func (d *Edit) draft() toggl.TimeEntry {
-	e := d.orig
-	e.Description = d.description()
-	e.Start = d.start
-	// A project to create has no ID yet; the app fills it in after
-	// creating it (EditSubmitMsg.NewProject).
-	e.ProjectID = d.project.ID
-	if !d.orig.Running() {
-		e.Stop = d.stop
-		e.Duration = int64(d.stop.Sub(d.start).Seconds())
+// edit is the fields the draft changed: the ones changes() lists.
+func (d *Edit) edit() EntryEdit {
+	o := d.orig
+	var out EntryEdit
+	if desc := d.description(); desc != o.Description {
+		out.Description = &desc
 	}
-	return e
+	if !d.start.Equal(o.Start) {
+		start := d.start
+		out.Start = &start
+	}
+	if !o.Running() && !d.stop.Equal(o.Stop) {
+		stop := d.stop
+		out.Stop = &stop
+	}
+	if d.project != (projectChoice{ID: o.ProjectID}) {
+		// A project to create has no ID yet; the app fills it in after
+		// creating it (EditSubmitMsg.NewProject).
+		id := d.project.ID
+		out.ProjectID = &id
+	}
+	if !slices.Equal(d.tags, toggl.NormalizeTags(o.Tags)) {
+		tags := d.tags
+		out.Tags = &tags
+	}
+	return out
 }
 
 // logCmd submits the log-entry dialog's draft as a new finished entry.
 func (d *Edit) logCmd() tea.Cmd {
-	req := toggl.LogRequest{Description: d.description(), ProjectID: d.project.ID, Start: d.start, Stop: d.stop}
+	req := toggl.LogRequest{Description: d.description(), ProjectID: d.project.ID, Start: d.start, Stop: d.stop, Tags: d.tags}
 	newProject := d.project.NewName
 	return func() tea.Msg { return LogSubmitMsg{Req: req, NewProject: newProject} }
 }
 
 func (d *Edit) submitCmd() tea.Cmd {
-	e := d.draft()
-	newProject := d.project.NewName
-	return func() tea.Msg { return EditSubmitMsg{Entry: e, NewProject: newProject} }
+	msg := EditSubmitMsg{Orig: d.orig, Edit: d.edit(), NewProject: d.project.NewName}
+	return func() tea.Msg { return msg }
 }
 
 // clock formats a time of day, or a duration, as HH:MM (minutes floored).
@@ -561,6 +641,8 @@ func (d *Edit) rowValue(r editRow) string {
 		return clock(d.durationMinutes())
 	case rowProject:
 		return projectLabel(d.project, d.projects)
+	case rowTags:
+		return tagsLabel(d.tags, rowValueWidth)
 	}
 	return ""
 }
@@ -613,18 +695,27 @@ func (d *Edit) View() string {
 		}
 	} else if d.confirmingDiscard {
 		lines = append(lines, theme.MutedStyle.Render("Discard this entry? d discard · esc back"))
-	} else if d.pickerOpen || d.at.Open() {
+	} else if d.tagPickerOpen {
+		lines = append(lines, theme.MutedStyle.Render(d.tagPicker.Help()))
+	} else if d.pickerOpen || d.inline.Open() || d.suggest.Selected() {
 		lines = append(lines, theme.MutedStyle.Render("↑/↓ choose · enter pick · esc close"))
+	} else if d.suggest.Open() {
+		lines = append(lines, theme.MutedStyle.Render("↓ suggestions · enter log · esc close"))
 	} else {
 		lines = append(lines, theme.MutedStyle.Render(d.formHelp()))
 	}
 	switch {
-	case d.at.Open():
+	case d.inline.Open():
 		// Below the description input.
-		return overlayInBox(d.title(), lines, projectPopup("project", d.at.View(pickerWidth)), 2)
-	case d.pickerOpen:
-		// The project row is last, so the picker opens upward from it.
-		pop := projectPopup("project", d.picker.View())
+		return overlayInBox(d.title(), lines, d.inline.Popup(), 2)
+	case d.suggest.Open():
+		return overlayInBox(d.title(), lines, suggestPopup(d.suggest), 2)
+	case d.pickerOpen, d.tagPickerOpen:
+		// The project and tags rows are last, so their pickers open upward.
+		pop := listPopup("project", d.picker.View())
+		if d.tagPickerOpen {
+			pop = listPopup("tags", d.tagPicker.View())
+		}
 		return overlayInBox(d.title(), lines, pop, max(0, rowY(d.focus)-lipgloss.Height(pop)))
 	}
 	view := box(d.title(), lines, boxWidth)

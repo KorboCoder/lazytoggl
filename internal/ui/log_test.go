@@ -18,7 +18,7 @@ import (
 
 // openLog opens the log-entry dialog directly (the m key is wired in app.go).
 func openLog(d *driver) {
-	d.m.dialog = dialogs.NewLog(d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLog(d.m.now, d.m.projectList(), nil)
 	d.dialogContains("Log entry")
 }
 
@@ -205,7 +205,7 @@ func TestLogKeepsTimerRunning(t *testing.T) {
 func headerAbove(t *testing.T, d *driver, id int64) string {
 	t.Helper()
 	header := ""
-	for _, r := range panels.BuildRows(d.m.entries, d.m.now) {
+	for _, r := range d.m.rows() {
 		if r.Kind == panels.RowHeader {
 			header = r.Label
 		} else if r.Entry.ID == id {
@@ -284,7 +284,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 	start := time.Date(2026, 7, 14, 10, 15, 7, 0, time.Local)
 	stop := time.Date(2026, 7, 14, 11, 50, 0, 0, time.Local)
 	d := newDriver(t)
-	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList(), nil)
 	d.dialogContains("Log entry")
 	d.dialogContains("Tue 14 Jul 10:15")
 	d.dialogContains("Tue 14 Jul 11:50")
@@ -294,7 +294,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 		t.Fatalf("enter = %+v (ok %v), want the exact times %s-%s", msg, ok, start, stop)
 	}
 
-	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList())
+	d.m.dialog = dialogs.NewLogAt(start, stop, d.m.now, d.m.projectList(), nil)
 	d.key("esc")
 	if d.m.dialog != nil {
 		t.Fatal("esc on an untouched NewLogAt dialog did not close it")
@@ -306,7 +306,7 @@ func TestLogAtOpensOnGivenTimes(t *testing.T) {
 
 func TestGapBelowKeyOpensOnGap(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "o") // ID2, the first entry today
+	d.keys("j", "j", "o") // ID2, the first entry today
 	d.dialogContains("Log entry")
 	d.dialogContains("Tue 14 Jul 09:30")
 	d.dialogContains("Tue 14 Jul 10:00")
@@ -314,7 +314,7 @@ func TestGapBelowKeyOpensOnGap(t *testing.T) {
 
 func TestGapAboveKeyOpensUpToTimer(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "O")
+	d.keys("j", "j", "O")
 	d.dialogContains("Tue 14 Jul 10:15")
 	d.dialogContains("Tue 14 Jul 11:50")
 	d.dialogContains("01:35")
@@ -329,14 +329,14 @@ func TestGapBelowRunningEntry(t *testing.T) {
 
 func TestGapAbovePastDay(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "j", "O") // ID3, yesterday's last entry
+	d.keys("]", "O") // ID3, yesterday's last entry
 	d.dialogContains("Mon 13 Jul 13:00")
 	d.dialogContains("Mon 13 Jul 13:30")
 }
 
 func TestGapLogFillsItAndKeepsTimer(t *testing.T) {
 	d := newDriver(t)
-	d.keys("j", "O", "gap", "enter")
+	d.keys("j", "j", "O", "gap", "enter")
 	e := loggedEntry(t, d, "gap")
 	if !e.Start.Equal(time.Date(2026, 7, 14, 10, 15, 0, 0, time.Local)) || !e.Stop.Equal(time.Date(2026, 7, 14, 11, 50, 0, 0, time.Local)) {
 		t.Fatalf("logged %s-%s, want 10:15-11:50", e.Start.Format("15:04"), e.Stop.Format("15:04"))
@@ -408,7 +408,7 @@ func TestLogDefaultsInRepeatedDSTHour(t *testing.T) {
 		return
 	}
 	now := time.Date(2026, 11, 1, 6, 40, 27, 0, time.UTC).Local() // 01:40:27 EST, the second pass
-	dlg := dialogs.NewLog(now, nil)
+	dlg := dialogs.NewLog(now, nil, nil)
 	dlg2, cmd := dlg.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	_ = dlg2
 	msg, ok := cmd().(dialogs.LogSubmitMsg)
@@ -444,7 +444,7 @@ func TestGapKeysTypeIntoOpenDialog(t *testing.T) {
 // the next enter logs (spec project-picking, "Pick, then log").
 func TestLogPickFromRowThenEnterLogs(t *testing.T) {
 	d := newDriver(t)
-	d.keys("m", "standup", "shift+tab", "enter", "int", "enter") // project row is last
+	d.keys("m", "standup", "shift+tab", "shift+tab", "enter", "int", "enter") // project, before tags
 	d.dialogLacks("search or create")
 	d.dialogContains("> description")
 	d.key("enter")
@@ -460,7 +460,7 @@ func TestLogPickFromRowThenEnterLogs(t *testing.T) {
 func TestLogPickerEscKeepsProjectRow(t *testing.T) {
 	d := newDriver(t)
 	openLog(d)
-	d.keys("shift+tab", "enter", "esc")
+	d.keys("shift+tab", "shift+tab", "enter", "esc")
 	d.dialogLacks("search or create")
 	d.dialogContains("> project")
 }

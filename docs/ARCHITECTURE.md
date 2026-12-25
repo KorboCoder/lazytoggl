@@ -10,14 +10,15 @@ lazytoggl/
 └── internal/
     ├── toggl/
     │   ├── service.go      # Service interface: the seam between UI and data
-    │   ├── types.go        # TimeEntry, Project, Workspace, Me
+    │   ├── types.go        # TimeEntry, Project, Workspace, Me, Quota
     │   ├── client.go       # real HTTP client (Phase 2) — net/http only
     │   └── mock.go         # in-memory fake with seeded data (Phase 1 prototype)
     ├── config/             # config.json (workspace id) + keychain token storage
     └── ui/
         ├── app.go          # root model: panel focus, dialog routing, global keys
+        ├── changes.go      # the queue of changes to Toggl, and the refresh merge
         ├── keys.go         # key.Binding definitions (drives the help view)
-        ├── panels/         # timer.go, entries.go
+        ├── panels/         # timer.go, entries.go, summary.go
         ├── dialogs/        # start.go, edit.go, confirm.go
         ├── theme/          # theme.go: lipgloss styles, Panel(), adaptive light/dark
         └── onboard/         # first-run token entry, run as its own tea.Program
@@ -42,6 +43,7 @@ type Service interface {
     Log(ctx context.Context, req LogRequest) (TimeEntry, error) // a finished entry; leaves the timer running
     Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
     Delete(ctx context.Context, entryID int64) error
+    Quota() (Quota, bool) // latest request-budget reading from response headers; 0 requests
 }
 ```
 
@@ -65,6 +67,20 @@ type Service interface {
 - **Optimistic local state:** the entries slice held by the root model is the source of
   truth for rendering. Mutation responses from the API replace/patch items in that slice
   directly — never followed by a refetch.
+- **Changes go out one at a time** (`changes.go`). Bubble Tea runs every command on its
+  own goroutine, so two requests at once could reach Toggl, and their replies the app,
+  in any order. Handlers therefore `enqueue` a change instead of returning its command;
+  the next is sent when the one before it is answered, success or failure. Creating a
+  project and saving its entry are one change. A change is built when its turn comes,
+  from the entries as they are then: an edit is only the edited fields
+  (`dialogs.EntryEdit`) applied to the current entry, and a stop whose entry has already
+  stopped sends nothing; a resume copies the paused entry as it is then. A repeated `space`, `enter` (stop), or `r` is dropped while the
+  first is unanswered.
+- **A refresh runs beside the queue**, so a slow one never holds back a stop, which Toggl
+  stamps on arrival. Its reply may be older than changes answered since it was sent;
+  those are put back on top of it (`reapply`), at no request.
+- **Quitting** waits for the queue, not for a refresh; what didn't get through is printed
+  after exit (`QuitError`).
 - Errors land in a status bar; a failed optimistic update rolls back to the previous
   state and shows the error.
 
@@ -81,11 +97,39 @@ docs and community API reference during Phase 2 implementation (`internal/toggl/
 | Recent entries | `GET /me/time_entries?start_date=...&end_date=...` (the window is `[toggl.RecentEntriesSince(now), now]`, i.e. the last 192h set by the exported `toggl.RecentEntriesLookback`; `toggl.InRecentWindow(start, now)` tests membership. The mock filters its entries with it, plus the running entry, so `-mock` behaves like the API on refresh, and the UI uses it to warn when an edit moves an entry's start out of the window, including past now. That the API leaves out entries starting after `end_date` is assumed from the parameter, not confirmed live). Confirmed live: the API 400s ("start_date and end_date are both required") if either is sent without the other |
 | Projects (for name/color lookup and the picker) | `GET /workspaces/{workspace_id}/projects` — **not** filtered by `active`; a past entry can reference an archived project, and filtering it out would break its display. The picker hides projects whose `active` is false. Paged at 151: the client asks for `?page=2…` only while a page comes back full of projects it hasn't seen, and at most 5 pages per call |
 | Create project | `POST /workspaces/{workspace_id}/projects` with `{"name", "active": true}`; only when an entry is saved with a `(new)` project, right before the entry's own request. A taken name is a `400` |
-| Start | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start` (RFC3339), `duration: -1`, `created_with: "lazytoggl"`, optional `project_id` |
+| Start | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start` (RFC3339), `duration: -1`, `created_with: "lazytoggl"`, optional `project_id`, `tags` (names) only when there are some |
 | Stop | `PATCH /workspaces/{workspace_id}/time_entries/{id}/stop` (no body) |
-| Log entry | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start`, `stop` (RFC3339), `duration` (seconds), `created_with`, optional `project_id`. A finished entry: unlike Start, it leaves a running entry running (confirmed live) |
-| Edit | `PUT /workspaces/{workspace_id}/time_entries/{id}`; `stop`/`duration` only sent when the entry is finished, omitted while running; `project_id` always sent, `null` for no project (leaving it out would keep the old project) |
+| Log entry | `POST /workspaces/{workspace_id}/time_entries` with `description`, `start`, `stop` (RFC3339), `duration` (seconds), `created_with`, optional `project_id`, `tags` only when there are some. A finished entry: unlike Start, it leaves a running entry running (confirmed live) |
+| Edit | `PUT /workspaces/{workspace_id}/time_entries/{id}`; `stop`/`duration` only sent when the entry is finished, omitted while running; `project_id` always sent, `null` for no project (leaving it out would keep the old project); `tags` always sent, the full list, `[]` for none |
 | Delete | `DELETE /workspaces/{workspace_id}/time_entries/{id}` |
+
+**Tags** (change `entry-tags`): entries carry `tags`, a list of names (and `tag_ids`,
+which the client ignores; naming them would need a tags request). The client
+normalizes them (`toggl.NormalizeTags`: trimmed, deduped ignoring case, A–Z), and a
+`null` is no tags. Start and Log send `tags` when there are any; Update always sends
+the whole list. Toggl's docs (`https://engineering.toggl.com/docs/track/api/time_entries/`,
+read 2026-12-23) say of `tags` on both `POST` and `PUT`: "Names of tags to add/remove.
+If name does not exist as tag, one will be created automatically", with a `tag_action`
+(`add`/`delete`) "used when updating an existing time entry", which lazytoggl never
+sends. So a new tag costs no request of its own, and no tags endpoint is called: the
+dialogs offer the tags of the loaded entries.
+
+**Checked live (2026-12-24, on a test entry):**
+
+- `POST` with `"tags": ["x"]` creates a tag Toggl hasn't seen, and the response
+  carries it in `tags` and `tag_ids`.
+- A `PUT` without `tag_action` replaces the list: `["a"]` then `["b"]` leaves `["b"]`.
+- A `PUT` with `"tags": []` clears every tag, and a later `GET` shows `[]`.
+- Names differing only in case are distinct tags: `["lt-check-b", "LT-CHECK-B"]`
+  came back with two `tag_ids`. The client keeps both spellings to match
+  (`toggl.NormalizeTags` drops exact duplicates only), so saving never drops one.
+- Quota buckets: a `GET /me/…` lowered the readout from 21 to 20 while three
+  `PUT`/`POST`s to `/workspaces/…` had left it at 21, consistent with separate
+  user and workspace buckets.
+- Deleting a tag is `DELETE /workspaces/{wid}/tags/{id}`, `200`.
+
+The entry is patched from the `PUT`'s response, so a tag Toggl kept would show as kept
+rather than looking removed.
 
 A running entry is identified by a null/absent `"stop"` field. Toggl's own docs
 describe the running entry's `"duration"` as a negative number encoding the start
@@ -106,7 +150,8 @@ either shape works.
   gets `403` with the body `Incorrect username and/or password`. Failed logins did
   not reduce the quota.
 - **Quota headers:** every response carries `X-Toggl-Quota-Remaining` and
-  `X-Toggl-Quota-Resets-In` (seconds).
+  `X-Toggl-Quota-Resets-In` (seconds). The client reads them (see "Quota
+  indicator" below).
 - **Projects are paged:** `GET /workspaces/{wid}/projects` returns a bare array with
   `X-Page: 1` and `X-Page-Size: 151`. A workspace with 151 or more projects needs
   further pages; the client asks for them with `?page=2…`. Each project carries `active`, `color`, `is_private`, `client_id`,
@@ -148,7 +193,8 @@ Design consequences (these are architectural constraints, not optimizations):
    response updates local state; never refetch after a mutation. Starting or saving
    with a new project costs 2: the project is created first and added to the
    session's project map from the response, then the entry is saved with its ID.
-   Browsing, filtering, or picking projects costs nothing. Logging a past entry (`m`)
+   Browsing, filtering, or picking projects or tags costs nothing, and tags (new ones
+   included) ride in the entry's own request. Logging a past entry (`m`)
    costs 1, or 2 with a new project; opening or cancelling the dialog costs nothing.
 3. `workspace_id` (from onboarding's `GET /me`) is cached in the config file so later
    launches skip `/me` entirely.
@@ -160,6 +206,21 @@ Design consequences (these are architectural constraints, not optimizations):
    extra page at startup, at most 4 more.)
 5. On HTTP 402: never retried automatically (retrying an exhausted hourly quota just
    burns more of it), surfaced prominently via the error notice (below).
+
+**Quota indicator** (change `quota-indicator`): `attempt` records both quota headers
+from every response that carries them, error responses included (a `402` too), as a
+`toggl.Quota{Remaining, ResetsAt}` with the reset made absolute (arrival + resets-in).
+It keeps the latest reading per bucket, keyed by the path's first segment (`me`,
+`workspaces`), since Toggl limits user and workspace endpoints separately, and
+`Service.Quota()` returns the bucket with the fewest left among those not yet reset.
+A response missing either header leaves the earlier reading alone. A mutex guards
+the readings: requests run on the UI's command goroutines. Cost: **0 requests**; it
+only reads responses the app already gets. The UI takes the reading when an API
+reply arrives (never while rendering), shows it in the status line, and drops it
+once `ResetsAt` passes. A `402` without the headers isn't taken as "0 left": Toggl
+also answers `402` for features the plan lacks. The mock simulates a sliding hour:
+30 less its calls in the last hour, resetting when the oldest is an hour old, and it
+never refuses a call.
 
 **Retry policy** (`client.go`): transient failures — network errors, 5xx, 408, 429 —
 retry with exponential backoff (500ms → 1s → 2s), hard-capped at 3 total attempts so
@@ -175,8 +236,10 @@ rejected"; the main app reports a 403 as a refused request, not a bad token.
 popup in the top-right corner (composited over the panels via `theme.Overlay`,
 ANSI-aware splicing) in addition to the status-bar line, so errors can't be missed or
 silently overwritten by the next status change. Rate-limit errors get a message
-explaining the Free-plan quota. Dismissed with `esc`, cleared by the next successful
-API call, or auto-expires after 10s.
+explaining the Free-plan quota, and when the quota resets if a current reading is
+known ("The quota resets in 41m."). Dismissed with `esc`, cleared by the next successful
+API call (unless the request was made before the error came up), or auto-expires
+after 10s.
 
 Typical day budget: 2 startup requests + ~10–20 start/stop/edit actions ≈ well under
 limits, as long as nothing polls. Note when testing: repeated launches add up fast —
@@ -187,7 +250,10 @@ each launch costs 2 requests against the 30/hour window.
 - **API token:** OS keychain via `zalando/go-keyring` (service `lazytoggl`), written by
   `internal/config.SaveToken`. Never written to the config file. `$TOGGL_API_TOKEN`
   overrides the keychain when set (checked first in `config.LoadToken`), for
-  headless/dev use.
+  headless/dev use. On Linux the keychain is the D-Bus Secret Service
+  (gnome-keyring, KeePassXC). When none is running, every keychain failure other than
+  "not found" wraps `config.ErrNoKeychain`. `main.go` then warns, onboards anyway, and
+  keeps the token in memory for that run only. It never falls back to a file.
 - **Config file:** `os.UserConfigDir()/lazytoggl/config.json` (e.g.
   `~/Library/Application Support/lazytoggl/config.json` on macOS) — non-secret settings
   only (`workspace_id`, future preferences). Created with 0600.

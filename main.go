@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,6 +13,12 @@ import (
 	"github.com/KorboCoder/lazytoggl/internal/toggl"
 	"github.com/KorboCoder/lazytoggl/internal/ui"
 	"github.com/KorboCoder/lazytoggl/internal/ui/onboard"
+)
+
+// XTWINOPS 22 / 23: push and pop the window title.
+const (
+	pushTitle = "\x1b[22;0t"
+	popTitle  = "\x1b[23;0t"
 )
 
 func main() {
@@ -33,8 +40,13 @@ func main() {
 		svc = client
 	}
 
-	p := tea.NewProgram(ui.New(svc), tea.WithAltScreen())
+	// The app sets the window title (see ui.windowTitle). Save the
+	// terminal's own on its title stack and put it back after: Bubble Tea
+	// doesn't, and terminals without a stack ignore both.
+	fmt.Print(pushTitle)
+	p := tea.NewProgram(ui.New(svc), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	final, err := p.Run()
+	fmt.Print(popTitle)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lazytoggl:", err)
 		os.Exit(1)
@@ -53,7 +65,9 @@ func main() {
 // client with a nil error means the user cancelled onboarding.
 func setupClient() (*toggl.Client, error) {
 	token, err := config.LoadToken()
-	if err != nil {
+	if errors.Is(err, config.ErrNoKeychain) {
+		fmt.Fprintf(os.Stderr, "lazytoggl: %v.\nThe token you enter won't be saved. Set $%s to skip this step next time.\n\n", err, config.EnvToken)
+	} else if err != nil {
 		return nil, fmt.Errorf("reading saved token: %w", err)
 	}
 
@@ -65,9 +79,9 @@ func setupClient() (*toggl.Client, error) {
 		if cancelled {
 			return nil, nil
 		}
-		if err := config.SaveToken(token); err != nil {
-			return nil, fmt.Errorf("saving token: %w", err)
-		}
+		// Without a keychain the token lives only in this run's memory;
+		// the warning above already said so.
+		_ = config.SaveToken(token)
 		if err := config.Save(config.Config{WorkspaceID: me.DefaultWorkspaceID}); err != nil {
 			return nil, fmt.Errorf("saving config: %w", err)
 		}

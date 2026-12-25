@@ -18,10 +18,13 @@ var (
 	Amber  = lipgloss.AdaptiveColor{Light: "#B8860B", Dark: "#E0A030"}
 	Red    = lipgloss.AdaptiveColor{Light: "#C0392B", Dark: "#E06C60"}
 	Muted  = lipgloss.AdaptiveColor{Light: "#9E9E9E", Dark: "#6B6B6B"}
+	// Faint is dimmer than Muted, for annotations such as the list's gap rows.
+	Faint = lipgloss.AdaptiveColor{Light: "#BDBDBD", Dark: "#4E4E4E"}
 )
 
 var (
 	MutedStyle   = lipgloss.NewStyle().Foreground(Muted)
+	FaintStyle   = lipgloss.NewStyle().Foreground(Faint)
 	HeaderStyle  = lipgloss.NewStyle().Foreground(Muted).Bold(true)
 	RunningStyle = lipgloss.NewStyle().Foreground(Green).Bold(true)
 	PausedStyle  = lipgloss.NewStyle().Foreground(Amber).Bold(true)
@@ -101,19 +104,38 @@ func FormatTotal(d time.Duration) string {
 	return fmt.Sprintf("%dh %02dm", h, m)
 }
 
-// Truncate limits s to w runes, ending with an ellipsis when cut.
+// Truncate limits s to w cells of display width, ending with an ellipsis
+// when cut.
 func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	r := []rune(s)
-	if len(r) <= w {
-		return s
+	return ansi.Truncate(s, w, "…")
+}
+
+// Tags lays out tag names as "#a #b" in at most w cells: as many whole tags
+// as fit, then "+N" for the N left out. When not even the first fits with
+// its count, the first is cut with an ellipsis, keeping the count if that
+// leaves the tag 3 cells; below 2 cells, nothing.
+func Tags(tags []string, w int) string {
+	if len(tags) == 0 || w < 2 {
+		return ""
 	}
-	if w == 1 {
-		return "…"
+	count := func(k int) string {
+		if k == len(tags) {
+			return ""
+		}
+		return fmt.Sprintf(" +%d", len(tags)-k)
 	}
-	return string(r[:w-1]) + "…"
+	for k := len(tags); k > 0; k-- {
+		if s := "#" + strings.Join(tags[:k], " #") + count(k); lipgloss.Width(s) <= w {
+			return s
+		}
+	}
+	if c := count(1); w-lipgloss.Width(c) >= 3 {
+		return Truncate("#"+tags[0], w-lipgloss.Width(c)) + c
+	}
+	return Truncate("#"+tags[0], w)
 }
 
 // Pad returns n spaces (never negative).

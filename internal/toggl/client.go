@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +53,11 @@ type Client struct {
 	httpClient   *http.Client
 	baseURL      string
 	retryBackoff time.Duration // first retry delay; doubles per attempt
+
+	// quotas is the latest reading per quota bucket (see bucketOf). Requests
+	// run on the UI's command goroutines, so mu guards it.
+	mu     sync.Mutex
+	quotas map[string]Quota
 }
 
 func NewClient(apiToken string) *Client {
@@ -200,6 +207,9 @@ func (c *Client) Start(ctx context.Context, req StartRequest) (TimeEntry, error)
 	if req.ProjectID != 0 {
 		body["project_id"] = req.ProjectID
 	}
+	if len(req.Tags) > 0 {
+		body["tags"] = req.Tags
+	}
 	path := fmt.Sprintf("/workspaces/%d/time_entries", c.workspaceID)
 	raw, err := c.do(ctx, http.MethodPost, path, body)
 	if err != nil {
@@ -219,6 +229,9 @@ func (c *Client) Log(ctx context.Context, req LogRequest) (TimeEntry, error) {
 	}
 	if req.ProjectID != 0 {
 		body["project_id"] = req.ProjectID
+	}
+	if len(req.Tags) > 0 {
+		body["tags"] = req.Tags
 	}
 	path := fmt.Sprintf("/workspaces/%d/time_entries", c.workspaceID)
 	raw, err := c.do(ctx, http.MethodPost, path, body)
@@ -250,6 +263,9 @@ func (c *Client) Update(ctx context.Context, entry TimeEntry) (TimeEntry, error)
 	} else {
 		body["project_id"] = nil
 	}
+	// Always the whole list, [] for none: Toggl creates tags named here
+	// that don't exist, and no tag_action means the list replaces the old.
+	body["tags"] = append([]string{}, entry.Tags...)
 	if entry.Running() {
 		body["duration"] = -1
 	} else {
@@ -334,6 +350,7 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 		return nil, true, fmt.Errorf("toggl: request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	c.recordQuota(path, resp.Header) // before the status: a 402 carries it too
 	respBody, err = io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, true, fmt.Errorf("toggl: reading response: %w", err)
@@ -359,17 +376,61 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 	}
 }
 
+// bucketOf is the quota bucket a request path counts against: Toggl limits
+// user endpoints (/me…) and workspace endpoints (/workspaces/…) separately.
+func bucketOf(path string) string {
+	path, _, _ = strings.Cut(strings.TrimPrefix(path, "/"), "?")
+	bucket, _, _ := strings.Cut(path, "/")
+	return bucket
+}
+
+// recordQuota stores the quota headers of a response to path, if it carries
+// both. Anything less leaves the bucket's earlier reading alone.
+func (c *Client) recordQuota(path string, h http.Header) {
+	remaining, err1 := strconv.Atoi(h.Get("X-Toggl-Quota-Remaining"))
+	resetsIn, err2 := strconv.Atoi(h.Get("X-Toggl-Quota-Resets-In"))
+	if err1 != nil || err2 != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.quotas == nil {
+		c.quotas = map[string]Quota{}
+	}
+	c.quotas[bucketOf(path)] = Quota{
+		Remaining: remaining,
+		ResetsAt:  time.Now().Add(time.Duration(resetsIn) * time.Second),
+	}
+}
+
+// Quota is the tightest bucket's reading among those that haven't reset: a
+// bucket past its reset time limits nothing.
+func (c *Client) Quota() (Quota, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	var tightest Quota
+	found := false
+	for _, q := range c.quotas {
+		if now.Before(q.ResetsAt) && (!found || q.Remaining < tightest.Remaining) {
+			tightest, found = q, true
+		}
+	}
+	return tightest, found
+}
+
 // timeEntryWire mirrors the v9 time entry JSON shape. A running entry is
 // identified by a null/absent "stop" — the exact negative "duration"
 // convention for running entries is undocumented and not relied on.
 type timeEntryWire struct {
-	ID          int64   `json:"id"`
-	WorkspaceID int64   `json:"workspace_id"`
-	ProjectID   int64   `json:"project_id"`
-	Description string  `json:"description"`
-	Start       string  `json:"start"`
-	Stop        *string `json:"stop"`
-	Duration    int64   `json:"duration"`
+	ID          int64    `json:"id"`
+	WorkspaceID int64    `json:"workspace_id"`
+	ProjectID   int64    `json:"project_id"`
+	Description string   `json:"description"`
+	Start       string   `json:"start"`
+	Stop        *string  `json:"stop"`
+	Duration    int64    `json:"duration"`
+	Tags        []string `json:"tags"`
 }
 
 func (w timeEntryWire) toEntry() (TimeEntry, error) {
@@ -379,7 +440,7 @@ func (w timeEntryWire) toEntry() (TimeEntry, error) {
 	}
 	e := TimeEntry{
 		ID: w.ID, WorkspaceID: w.WorkspaceID, ProjectID: w.ProjectID,
-		Description: w.Description, Start: start,
+		Description: w.Description, Start: start, Tags: NormalizeTags(w.Tags),
 	}
 	if w.Stop == nil || *w.Stop == "" {
 		e.Duration = -1

@@ -1,7 +1,10 @@
 package config
 
 import (
+	"errors"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 // Load/Save go through os.UserConfigDir, which on darwin resolves to
@@ -45,5 +48,41 @@ func TestLoadTokenPrefersEnvVar(t *testing.T) {
 	}
 	if tok != "env-token-value" {
 		t.Fatalf("token = %q, want the env var value", tok)
+	}
+}
+
+// A Linux box with no Secret Service provider fails every keychain call
+// with a D-Bus error, not ErrNotFound. That must surface as ErrNoKeychain
+// so the caller can onboard without saving instead of quitting.
+func TestLoadTokenWithoutKeychainReportsErrNoKeychain(t *testing.T) {
+	t.Setenv(EnvToken, "")
+	keyring.MockInitWithError(errors.New("The name is not activatable"))
+	t.Cleanup(keyring.MockInit)
+
+	tok, err := LoadToken()
+	if !errors.Is(err, ErrNoKeychain) {
+		t.Fatalf("err = %v, want ErrNoKeychain", err)
+	}
+	if tok != "" {
+		t.Fatalf("token = %q, want empty", tok)
+	}
+}
+
+func TestSaveTokenWithoutKeychainReportsErrNoKeychain(t *testing.T) {
+	keyring.MockInitWithError(errors.New("The name is not activatable"))
+	t.Cleanup(keyring.MockInit)
+
+	if err := SaveToken("tok"); !errors.Is(err, ErrNoKeychain) {
+		t.Fatalf("err = %v, want ErrNoKeychain", err)
+	}
+}
+
+func TestLoadTokenWithEmptyKeychainMeansOnboard(t *testing.T) {
+	t.Setenv(EnvToken, "")
+	keyring.MockInit()
+
+	tok, err := LoadToken()
+	if err != nil || tok != "" {
+		t.Fatalf("LoadToken = %q, %v; want empty and nil", tok, err)
 	}
 }

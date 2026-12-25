@@ -8,6 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -642,5 +645,274 @@ func TestLogOmitsProjectWhenNone(t *testing.T) {
 	}
 	if _, has := body["project_id"]; has {
 		t.Fatalf("project_id sent for an entry with no project: %v", body)
+	}
+}
+
+// quotaHeaders sets Toggl's quota headers on a response.
+func quotaHeaders(w http.ResponseWriter, remaining, resetsIn string) {
+	w.Header().Set("X-Toggl-Quota-Remaining", remaining)
+	w.Header().Set("X-Toggl-Quota-Resets-In", resetsIn)
+}
+
+// wantQuota checks the client's reading: remaining left, resetting resetsIn
+// after a response that arrived between from and to.
+func wantQuota(t *testing.T, c *Client, remaining int, resetsIn time.Duration, from, to time.Time) {
+	t.Helper()
+	q, ok := c.Quota()
+	if !ok {
+		t.Fatalf("Quota() reported no reading, want %d left", remaining)
+	}
+	if q.Remaining != remaining {
+		t.Fatalf("Quota().Remaining = %d, want %d", q.Remaining, remaining)
+	}
+	if q.ResetsAt.Before(from.Add(resetsIn)) || q.ResetsAt.After(to.Add(resetsIn)) {
+		t.Fatalf("Quota().ResetsAt = %v, want %v after the response (between %v and %v)",
+			q.ResetsAt, resetsIn, from.Add(resetsIn), to.Add(resetsIn))
+	}
+}
+
+func TestQuotaFromHeaders(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "27", "2460")
+		writeJSON(w, 200, []any{})
+	})
+	if _, ok := c.Quota(); ok {
+		t.Fatal("Quota() reported a reading before any response")
+	}
+	from := time.Now()
+	if _, err := c.RecentEntries(context.Background()); err != nil {
+		t.Fatalf("RecentEntries: %v", err)
+	}
+	wantQuota(t, c, 27, 41*time.Minute, from, time.Now())
+}
+
+// Toggl limits /me… and /workspaces/… separately: the reading is the
+// tighter of the two, whichever was answered last.
+func TestQuotaTighterBucket(t *testing.T) {
+	user, workspace := "20", "12"
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/me") {
+			quotaHeaders(w, user, "1800")
+			writeJSON(w, 200, []any{})
+			return
+		}
+		quotaHeaders(w, workspace, "600")
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	from := time.Now()
+	c.Projects(ctx)
+	c.RecentEntries(ctx) // the user bucket answers last, with more left
+	wantQuota(t, c, 12, 10*time.Minute, from, time.Now())
+
+	user = "5"
+	from = time.Now()
+	c.RecentEntries(ctx)
+	wantQuota(t, c, 5, 30*time.Minute, from, time.Now())
+}
+
+// A bucket past its reset time no longer limits anything.
+func TestQuotaResetBucketIgnored(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/me") {
+			quotaHeaders(w, "2", "0") // resets as it arrives
+			writeJSON(w, 200, []any{})
+			return
+		}
+		quotaHeaders(w, "20", "600")
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	c.RecentEntries(ctx)
+	if _, ok := c.Quota(); ok {
+		t.Fatal("Quota() reported a reading that has already reset")
+	}
+	from := time.Now()
+	c.Projects(ctx)
+	wantQuota(t, c, 20, 10*time.Minute, from, time.Now())
+}
+
+func TestQuotaMissingHeaders(t *testing.T) {
+	for name, set := range map[string]func(http.Header){
+		"none":           func(http.Header) {},
+		"remaining only": func(h http.Header) { h.Set("X-Toggl-Quota-Remaining", "27") },
+		"resets only":    func(h http.Header) { h.Set("X-Toggl-Quota-Resets-In", "60") },
+		"unparsable remaining": func(h http.Header) {
+			h.Set("X-Toggl-Quota-Remaining", "lots")
+			h.Set("X-Toggl-Quota-Resets-In", "60")
+		},
+		"unparsable resets": func(h http.Header) {
+			h.Set("X-Toggl-Quota-Remaining", "27")
+			h.Set("X-Toggl-Quota-Resets-In", "soon")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				set(w.Header())
+				writeJSON(w, 200, []any{})
+			})
+			c.RecentEntries(context.Background())
+			if q, ok := c.Quota(); ok {
+				t.Fatalf("Quota() = %+v from incomplete headers, want no reading", q)
+			}
+		})
+	}
+}
+
+// A response without the headers leaves the earlier reading in place.
+func TestQuotaKeptWhenHeadersMissing(t *testing.T) {
+	withHeaders := true
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if withHeaders {
+			quotaHeaders(w, "27", "2460")
+		}
+		writeJSON(w, 200, []any{})
+	})
+	ctx := context.Background()
+	from := time.Now()
+	c.RecentEntries(ctx)
+	to := time.Now()
+	withHeaders = false
+	c.RecentEntries(ctx)
+	wantQuota(t, c, 27, 41*time.Minute, from, to)
+}
+
+func TestQuotaFrom402(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "0", "600")
+		w.WriteHeader(http.StatusPaymentRequired)
+	})
+	from := time.Now()
+	_, err := c.Start(context.Background(), StartRequest{Description: "x"})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v, want ErrRateLimited", err)
+	}
+	wantQuota(t, c, 0, 10*time.Minute, from, time.Now())
+}
+
+// Requests run on the UI's command goroutines while it reads the quota;
+// -race catches unguarded access. (newTestClient's request log isn't safe
+// for concurrent requests, so this uses a bare server.)
+func TestQuotaConcurrentReads(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		quotaHeaders(w, "27", "2460")
+		writeJSON(w, 200, []any{})
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient("test-token")
+	c.baseURL = srv.URL
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); c.RecentEntries(context.Background()) }()
+		go func() { defer wg.Done(); c.Quota() }()
+	}
+	wg.Wait()
+	if q, ok := c.Quota(); !ok || q.Remaining != 27 {
+		t.Fatalf("Quota() = %+v, %v; want 27 left", q, ok)
+	}
+}
+
+func TestRecentEntriesDecodesTags(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, []map[string]any{
+			{"id": 1, "workspace_id": 555, "description": "a", "start": "2026-07-15T10:00:00Z",
+				"stop": "2026-07-15T11:00:00Z", "duration": 3600, "tags": []string{"deep-work", "bug", "Bug", "bug"}},
+			{"id": 2, "workspace_id": 555, "description": "b", "start": "2026-07-15T09:00:00Z",
+				"stop": "2026-07-15T09:30:00Z", "duration": 1800, "tags": nil},
+		})
+	})
+	entries, err := c.RecentEntries(context.Background())
+	if err != nil {
+		t.Fatalf("RecentEntries: %v", err)
+	}
+	if got := entries[0].Tags; !slices.Equal(got, []string{"Bug", "bug", "deep-work"}) {
+		t.Fatalf("tags = %q, want [Bug bug deep-work]", got)
+	}
+	if entries[1].Tags != nil {
+		t.Fatalf("null tags decoded as %q, want none", entries[1].Tags)
+	}
+}
+
+// rawBody captures a request body as raw JSON per field, so a test can tell
+// [] from null from a missing field.
+func rawBody(t *testing.T, resp map[string]any) (*Client, *map[string]json.RawMessage) {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&raw)
+		writeJSON(w, 200, resp)
+	})
+	return c, &raw
+}
+
+var runningResp = map[string]any{"id": 1, "workspace_id": 555, "description": "fix",
+	"start": "2026-07-15T10:00:00Z", "stop": nil, "duration": -1, "tags": []string{"bug"}}
+
+var finishedResp = map[string]any{"id": 3, "workspace_id": 555, "description": "x",
+	"start": "2026-07-15T09:00:00Z", "stop": "2026-07-15T10:00:00Z", "duration": 3600}
+
+func TestStartSendsTags(t *testing.T) {
+	c, raw := rawBody(t, runningResp)
+	e, err := c.Start(context.Background(), StartRequest{Description: "fix", Tags: []string{"bug", "new one"}})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["bug","new one"]` {
+		t.Fatalf("tags sent as %s, want [\"bug\",\"new one\"]", got)
+	}
+	if !slices.Equal(e.Tags, []string{"bug"}) {
+		t.Fatalf("entry tags = %q, want the response's [bug]", e.Tags)
+	}
+}
+
+func TestStartOmitsTagsWhenNone(t *testing.T) {
+	c, raw := rawBody(t, runningResp)
+	if _, err := c.Start(context.Background(), StartRequest{Description: "fix"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if v, has := (*raw)["tags"]; has {
+		t.Fatalf("tags sent as %s for an entry with none", v)
+	}
+}
+
+func TestLogSendsTags(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 14, 11, 30, 0, 0, time.UTC)
+	if _, err := c.Log(context.Background(), LogRequest{Description: "x", Start: start, Stop: start.Add(time.Hour), Tags: []string{"meeting"}}); err != nil {
+		t.Fatalf("Log: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["meeting"]` {
+		t.Fatalf("tags sent as %s, want [\"meeting\"]", got)
+	}
+}
+
+// A PUT always carries the whole list, so it replaces the entry's tags.
+func TestUpdateSendsTags(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 15, 9, 0, 0, 0, time.UTC)
+	if _, err := c.Update(context.Background(), TimeEntry{ID: 3, Description: "x", Start: start,
+		Stop: start.Add(time.Hour), Tags: []string{"deep-work"}}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `["deep-work"]` {
+		t.Fatalf("tags sent as %s, want [\"deep-work\"]", got)
+	}
+}
+
+// No tags is an empty list, not null or a missing field: a PUT without
+// tags would keep the old ones.
+func TestUpdateClearsTagsWithEmptyList(t *testing.T) {
+	c, raw := rawBody(t, finishedResp)
+	start := time.Date(2026, 7, 15, 9, 0, 0, 0, time.UTC)
+	e, err := c.Update(context.Background(), TimeEntry{ID: 3, Description: "x", Start: start, Stop: start.Add(time.Hour)})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got := string((*raw)["tags"]); got != `[]` {
+		t.Fatalf("tags sent as %q, want []", got)
+	}
+	if e.Tags != nil {
+		t.Fatalf("decoded tags = %q, want none", e.Tags)
 	}
 }
