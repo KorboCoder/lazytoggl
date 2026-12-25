@@ -16,6 +16,7 @@ lazytoggl/
     ├── config/             # config.json (workspace id) + keychain token storage
     └── ui/
         ├── app.go          # root model: panel focus, dialog routing, global keys
+        ├── changes.go      # the queue of changes to Toggl, and the refresh merge
         ├── keys.go         # key.Binding definitions (drives the help view)
         ├── panels/         # timer.go, entries.go, summary.go
         ├── dialogs/        # start.go, edit.go, confirm.go
@@ -66,6 +67,20 @@ type Service interface {
 - **Optimistic local state:** the entries slice held by the root model is the source of
   truth for rendering. Mutation responses from the API replace/patch items in that slice
   directly — never followed by a refetch.
+- **Changes go out one at a time** (`changes.go`). Bubble Tea runs every command on its
+  own goroutine, so two requests at once could reach Toggl, and their replies the app,
+  in any order. Handlers therefore `enqueue` a change instead of returning its command;
+  the next is sent when the one before it is answered, success or failure. Creating a
+  project and saving its entry are one change. A change is built when its turn comes,
+  from the entries as they are then: an edit is only the edited fields
+  (`dialogs.EntryEdit`) applied to the current entry, and a stop whose entry has already
+  stopped sends nothing; a resume copies the paused entry as it is then. A repeated `space`, `enter` (stop), or `r` is dropped while the
+  first is unanswered.
+- **A refresh runs beside the queue**, so a slow one never holds back a stop, which Toggl
+  stamps on arrival. Its reply may be older than changes answered since it was sent;
+  those are put back on top of it (`reapply`), at no request.
+- **Quitting** waits for the queue, not for a refresh; what didn't get through is printed
+  after exit (`QuitError`).
 - Errors land in a status bar; a failed optimistic update rolls back to the previous
   state and shows the error.
 
@@ -223,7 +238,8 @@ ANSI-aware splicing) in addition to the status-bar line, so errors can't be miss
 silently overwritten by the next status change. Rate-limit errors get a message
 explaining the Free-plan quota, and when the quota resets if a current reading is
 known ("The quota resets in 41m."). Dismissed with `esc`, cleared by the next successful
-API call, or auto-expires after 10s.
+API call (unless the request was made before the error came up), or auto-expires
+after 10s.
 
 Typical day budget: 2 startup requests + ~10–20 start/stop/edit actions ≈ well under
 limits, as long as nothing polls. Note when testing: repeated launches add up fast —

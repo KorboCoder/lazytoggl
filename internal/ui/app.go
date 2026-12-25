@@ -59,18 +59,29 @@ type Model struct {
 	// deletes sent but not yet answered. Both stay hidden from refreshes.
 	pending  *pendingDelete
 	deleting map[int64]deletedEntry
-	// quitting is set by q/ctrl+c while deletes are pending or in flight:
+
+	// sending is the change in flight and waiting the ones behind it, which
+	// are sent one at a time (see changes.go).
+	sending *change
+	waiting []change
+	// answered are the successful replies to changes since the load in
+	// flight was sent, which reapply puts on top of what it brings.
+	answered []tea.Msg
+
+	// quitting is set by q/ctrl+c while changes are waiting or in flight:
 	// the app quits once they're answered (a second q quits at once).
 	quitting bool
-	// quitErrs are deletes that didn't reach Toggl while quitting, reported
+	// quitErrs are changes that didn't reach Toggl while quitting, reported
 	// after the program exits (QuitError).
 	quitErrs []string
 
 	width, height int
 	now           time.Time
-	loading       bool
-	status        string
-	statusErr     bool
+	loading       bool // a load is in flight
+	// loadBeforeError is change.beforeError for the load in flight.
+	loadBeforeError bool
+	status          string
+	statusErr       bool
 
 	// notice is the floating corner popup shown when an API call fails —
 	// unlike the one-line status it can't be missed or silently overwritten
@@ -129,7 +140,7 @@ type entryLoggedMsg struct{ entry toggl.TimeEntry }
 type projectCreatedMsg struct {
 	project toggl.Project
 	status  string // shown while next runs: "starting…" or "saving…"
-	next    func(projectID int64) tea.Cmd
+	next    func(m Model, projectID int64) tea.Cmd
 }
 type entryDeletedMsg struct{ id int64 }
 
@@ -207,14 +218,30 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The grace period is over: send the delete (1 request).
 		if p := m.pending; p != nil && !m.now.Before(p.deadline) {
-			return m, tea.Batch(tickCmd(), m.commitPending())
+			cmd := m.commitPending()
+			return m, tea.Batch(tickCmd(), cmd)
 		}
 		return m, tickCmd()
 
+	case changeDoneMsg:
+		return m.changeDone(msg.reply)
+
+	case loadDoneMsg:
+		next, cmd := m.update(msg.reply)
+		m = next.(Model)
+		m.loading = false // a failed load too
+		m.answered = nil
+		return m, cmd
+
 	case dataLoadedMsg:
 		m.loading = false
-		m.notice = ""
-		m.keepSelection(func() { m.entries = m.withoutDeleted(msg.entries) })
+		if !m.loadBeforeError {
+			m.notice = ""
+		}
+		m.keepSelection(func() {
+			m.entries = m.withoutDeleted(msg.entries)
+			m.reapply(msg.entries)
+		})
 		// A refresh reuses the session's project map (projects rarely change
 		// and every request counts against the hourly quota); msg.projects
 		// is non-nil only when they were fetched. Merged, not replaced, so a
@@ -225,26 +252,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.projectsLoaded = true
 		}
-		m.setStatus("", false)
+		if m.sending == nil { // else it says what is being sent
+			m.setStatus("", false)
+		}
 		return m, nil
 
 	case entryStartedMsg:
 		m.keepSelection(func() {
-			// Toggl stops the running entry when a new one starts; mirror
-			// that locally instead of refetching.
-			for i := range m.entries {
-				stopAt(&m.entries[i], msg.entry)
-			}
-			// Hidden copies too, so an undo doesn't bring back a second
-			// timer or re-pause an entry the new start superseded.
-			m.eachHidden(func(g *deletedEntry) {
-				stopAt(&g.entry, msg.entry)
-				g.paused = false
-			})
-			// Replaced, not added: a refresh may have brought it already.
-			if !m.patchHidden(msg.entry, false) {
-				m.replaceEntry(msg.entry)
-			}
+			m.addStarted(msg.entry)
+			// The new timer supersedes a pause, a hidden one too.
+			m.eachHidden(func(g *deletedEntry) { g.paused = false })
 		})
 		m.pausedID = 0
 		m.notice = ""
@@ -252,9 +269,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case entryStoppedMsg:
-		if !m.patchHidden(msg.entry, false) {
-			m.replaceEntry(msg.entry)
-		}
+		m.patch(msg.entry)
 		m.notice = ""
 		m.setStatus("timer stopped", false)
 		return m, nil
@@ -297,26 +312,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			delete(m.deleting, msg.gone.entry.ID)
 			m.restore(gone)
 		})
-		if m.quitting {
-			// The entry survives in Toggl; say so once the screen is gone.
-			m.quitErrs = append(m.quitErrs, fmt.Sprintf("couldn't delete %q (%v): it's still in Toggl",
-				label(msg.gone.entry), msg.err))
-			return m, m.quitWhenDone()
-		}
-		return m.Update(errMsg{msg.err})
+		return m.update(errMsg{msg.err})
 
 	case entryDeletedMsg:
 		// The entry left the list at d; now its slot frees up.
 		m.keepSelection(func() { delete(m.deleting, msg.id) })
-		if m.quitting {
-			return m, m.quitWhenDone()
-		}
 		m.notice = ""
 		m.setStatus("entry deleted", false)
 		return m, nil
 
 	case errMsg:
-		m.loading = false
 		text := msg.err.Error()
 		var create createProjectError
 		switch {
@@ -333,6 +338,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.notice = text
 		m.noticeExpiry = m.now.Add(noticeTTL)
+		m.markBeforeError()
 		m.setStatus(msg.err.Error(), true)
 		return m, nil
 
@@ -342,35 +348,33 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case dialogs.StartSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			req := msg.Req
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "starting…", func(id int64) tea.Cmd {
-				req.ProjectID = id
+		cmd := m.enqueue(saveChange("start "+quoted(msg.Req.Description), "starting…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				req := msg.Req
+				if project != 0 {
+					req.ProjectID = project
+				}
 				return m.startCmd(req)
-			})
-		}
-		m.setStatus("starting…", false)
-		return m, m.startCmd(msg.Req)
+			}))
+		return m, cmd
 
 	case projectCreatedMsg:
 		// Added before the entry is saved, so a failed save can reuse it.
 		m.projects[msg.project.ID] = msg.project
 		m.setStatus(msg.status, false)
-		return m, msg.next(msg.project.ID)
+		return m, msg.next(m, msg.project.ID)
 
 	case dialogs.LogSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			req := msg.Req
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "logging…", func(id int64) tea.Cmd {
-				req.ProjectID = id
+		cmd := m.enqueue(saveChange("log "+quoted(msg.Req.Description), "logging…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				req := msg.Req
+				if project != 0 {
+					req.ProjectID = project
+				}
 				return m.logCmd(req)
-			})
-		}
-		m.setStatus("logging…", false)
-		return m, m.logCmd(msg.Req)
+			}))
+		return m, cmd
 
 	case entryLoggedMsg:
 		m.keepSelection(func() { m.replaceEntry(msg.entry) })
@@ -381,16 +385,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case dialogs.EditSubmitMsg:
 		m.dialog = nil
-		if msg.NewProject != "" {
-			entry := msg.Entry
-			m.setStatus("creating project…", false)
-			return m, m.createProjectCmd(msg.NewProject, "saving…", func(id int64) tea.Cmd {
-				entry.ProjectID = id
-				return m.updateCmd(entry)
-			})
-		}
-		m.setStatus("saving…", false)
-		return m, m.updateCmd(msg.Entry)
+		cmd := m.enqueue(saveChange("edit "+quoted(msg.Orig.Description), "saving…", msg.NewProject,
+			func(m Model, project int64) tea.Cmd {
+				edit := msg.Edit
+				if project != 0 {
+					edit.ProjectID = &project
+				}
+				// On the entry as it is now: a stop or a refresh may have
+				// changed it since the dialog opened. A refresh may also
+				// have dropped it from the list.
+				e, ok := m.current(msg.Orig.ID)
+				if !ok {
+					e = msg.Orig
+				}
+				return m.updateCmd(edit.Apply(e))
+			}))
+		return m, cmd
 
 	case tea.KeyMsg:
 		// Keys that arrive in one read (key repeat, tmux send-keys, a slow
@@ -482,7 +492,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case key.Matches(msg, m.keys.Refresh):
+		if m.loading {
+			return m, nil // one is on its way
+		}
 		m.loading = true
+		m.loadBeforeError = false
+		m.answered = nil
 		m.setStatus("refreshing…", false)
 		return m, m.loadCmd(!m.projectsLoaded)
 
@@ -526,12 +541,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// panel is idle — space never reaches into history to resume
 		// something that wasn't already active or paused.
 		if run := m.runningEntry(); run != nil {
-			m.setStatus("pausing…", false)
-			return m, m.pauseCmd(run.ID)
+			cmd := m.enqueue(stopChange("pause", "pausing…", *run, Model.pauseCmd))
+			return m, cmd
 		}
 		if p := m.pausedEntry(); p != nil {
-			m.setStatus("resuming…", false)
-			return m, m.startCmd(toggl.StartRequest{Description: p.Description, ProjectID: p.ProjectID, Tags: p.Tags})
+			cmd := m.enqueue(resumeChange(*p))
+			return m, cmd
 		}
 		return m, nil
 
@@ -648,8 +663,8 @@ func (m *Model) actionTarget(rows []panels.Row) *toggl.TimeEntry {
 func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 	if m.focus == focusTimer {
 		if run := m.runningEntry(); run != nil {
-			m.setStatus("stopping…", false)
-			return m, m.stopCmd(run.ID)
+			cmd := m.enqueue(stopChange("stop", "stopping…", *run, Model.stopCmd))
+			return m, cmd
 		}
 		m.dialog = dialogs.NewStart("Start entry", "", 0, nil, m.projectList(), m.entries)
 		return m, textinput.Blink
@@ -663,8 +678,8 @@ func (m Model) handleEnter(rows []panels.Row) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if row.Entry.Running() {
-		m.setStatus("stopping…", false)
-		return m, m.stopCmd(row.Entry.ID)
+		cmd := m.enqueue(stopChange("stop", "stopping…", row.Entry, Model.stopCmd))
+		return m, cmd
 	}
 	m.dialog = dialogs.NewStart("Resume entry", row.Entry.Description,
 		row.Entry.ProjectID, row.Entry.Tags, m.projectList(), m.entries)
@@ -1034,7 +1049,7 @@ func (m Model) projectName(id int64) string {
 // of two against the hourly quota.
 func (m Model) loadCmd(withProjects bool) tea.Cmd {
 	svc := m.svc
-	return func() tea.Msg {
+	load := func() tea.Msg {
 		ctx := context.Background()
 		entries, err := svc.RecentEntries(ctx)
 		if err != nil {
@@ -1051,6 +1066,7 @@ func (m Model) loadCmd(withProjects bool) tea.Cmd {
 		}
 		return msg
 	}
+	return func() tea.Msg { return loadDoneMsg{load()} }
 }
 
 // createProjectError marks a failure to create a project, so the notice can
@@ -1068,7 +1084,7 @@ func (e createProjectError) Unwrap() error { return e.err }
 
 // createProjectCmd creates a project for an entry being saved (1 request);
 // next then saves the entry with it.
-func (m Model) createProjectCmd(name, status string, next func(int64) tea.Cmd) tea.Cmd {
+func (m Model) createProjectCmd(name, status string, next func(Model, int64) tea.Cmd) tea.Cmd {
 	svc := m.svc
 	return func() tea.Msg {
 		p, err := svc.CreateProject(context.Background(), name)
@@ -1136,35 +1152,31 @@ func (m Model) updateCmd(entry toggl.TimeEntry) tea.Cmd {
 	}
 }
 
-// quit quits, but first sends a pending delete and waits for deletes in
-// flight, so a delete the user made is never silently dropped. A second
-// q/ctrl+c while waiting quits at once.
+// quit quits, but first sends a pending delete and waits for the changes
+// waiting or in flight, so none is silently dropped. A load is not waited
+// for. A second q/ctrl+c while waiting quits at once.
 func (m Model) quit() (tea.Model, tea.Cmd) {
 	if m.quitting {
-		for _, g := range m.deleting {
-			m.quitErrs = append(m.quitErrs, fmt.Sprintf("quit before Toggl answered: %q may still be in Toggl", label(g.entry)))
+		if m.sending != nil {
+			m.quitErrs = append(m.quitErrs, "quit before Toggl answered: "+m.sending.what+" may not have gone through")
+		}
+		for _, c := range m.waiting {
+			m.quitErrs = append(m.quitErrs, "not sent: "+c.what)
 		}
 		return m, tea.Quit
 	}
-	if m.pending == nil && len(m.deleting) == 0 {
+	cmd := m.commitPending()
+	if m.sending == nil {
 		return m, tea.Quit
 	}
 	m.quitting = true
 	m.dialog = nil
-	return m, m.commitPending()
+	return m, cmd
 }
 
-const quittingStatus = "deleting before quitting… (q again to quit now)"
+const quittingStatus = "saving before quitting… (q again to quit now)"
 
-// quitWhenDone quits once no delete is in flight.
-func (m Model) quitWhenDone() tea.Cmd {
-	if len(m.deleting) == 0 {
-		return tea.Quit
-	}
-	return nil
-}
-
-// QuitError describes deletes that didn't reach Toggl while quitting, for
+// QuitError describes changes that didn't reach Toggl while quitting, for
 // printing after the program exits; "" when there were none.
 func (m Model) QuitError() string {
 	return strings.Join(m.quitErrs, "\n")
@@ -1261,7 +1273,7 @@ func (m *Model) restore(gone deletedEntry) {
 	}
 }
 
-// commitPending sends the pending delete, if any, and returns its request.
+// commitPending makes the pending delete, if any, a change to send.
 func (m *Model) commitPending() tea.Cmd {
 	p := m.pending
 	if p == nil {
@@ -1272,7 +1284,11 @@ func (m *Model) commitPending() tea.Cmd {
 		m.deleting = map[int64]deletedEntry{}
 	}
 	m.deleting[p.entry.ID] = p.deletedEntry
-	return m.deleteCmd(p.deletedEntry)
+	gone := p.deletedEntry
+	return m.enqueue(change{
+		what: "delete " + quoted(gone.entry.Description), failed: ": it's still in Toggl",
+		build: func(m Model) tea.Cmd { return m.deleteCmd(gone) },
+	})
 }
 
 func (m Model) deleteCmd(gone deletedEntry) tea.Cmd {

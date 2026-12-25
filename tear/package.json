@@ -1,0 +1,13 @@
+{
+  "name": "lazytoggl-tear",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
+    "bun": "^1.5.0"
+  },
+  "scripts": {
+    "build": "cd .. && go test -c -o tear/.bin/ui.test ./internal/ui",
+    "test": "npm run build && tear test --runs 200"
+  }
+}

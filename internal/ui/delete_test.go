@@ -426,7 +426,7 @@ func TestCtrlCClosesDialogWhileQuitting(t *testing.T) {
 	if d.m.dialog != nil {
 		t.Fatal("the dialog stayed open over the quitting status")
 	}
-	wantView(t, d, "deleting before quitting")
+	wantView(t, d, "saving before quitting")
 }
 
 // The quitting status stays while more deletes are in flight.
@@ -515,7 +515,7 @@ func TestQuitNowReportsUnansweredDelete(t *testing.T) {
 		mm, _ := d.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 		d.m = mm.(Model)
 	}
-	if msg := d.m.QuitError(); !strings.Contains(msg, "Yesterday task") || !strings.Contains(msg, "may still be in Toggl") {
+	if msg := d.m.QuitError(); !strings.Contains(msg, "Yesterday task") || !strings.Contains(msg, `delete "Yesterday task" may not have gone through`) {
 		t.Fatalf("QuitError() = %q, want it to name the unanswered delete", msg)
 	}
 }

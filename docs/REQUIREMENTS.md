@@ -111,9 +111,9 @@ toggles, `enter` acts on the selection.
 | `c` | anywhere | Create: open an empty start dialog |
 | `m` | anywhere | Log a finished entry (Toggl's manual mode): open the log-entry dialog on the last 30 minutes |
 | `o` / `O` | entries list | Log into the gap below (earlier) / above (later) the selected entry, like vim's open-line: the log-entry dialog opens on the exact gap between it and its neighbour that day. No gap → a status line instead. On a gap row, both open on that gap |
-| `space` | anywhere | Pause/resume: toggles whatever the Timer panel already shows. Running → stops it via the API but keeps it **pinned** to the panel (⏸, frozen clock) instead of clearing to idle. Paused → continues it (Toggl has no true pause — resume starts a new entry copying the paused one, like the desktop app's "continue" button). Idle (nothing running or paused) → **no-op**; it never reaches into history to resume something on its own |
+| `space` | anywhere | Pause/resume: toggles whatever the Timer panel already shows. Running → stops it via the API but keeps it **pinned** to the panel (⏸, frozen clock) instead of clearing to idle. Paused → continues it (Toggl has no true pause — resume starts a new entry copying the paused one, like the desktop app's "continue" button). Idle (nothing running or paused) → **no-op**; it never reaches into history to resume something on its own. A repeat is ignored until Toggl answers the first |
 | `enter` | on a past entry | Open start dialog **pre-filled** from that entry (resume); `enter` again to go |
-| `enter` | on the running entry | Stop it (clears the Timer panel to idle — unlike `space`) |
+| `enter` | on the running entry | Stop it (clears the Timer panel to idle — unlike `space`). Like `space`, a repeat is ignored until Toggl answers |
 | `enter` | on a gap row | Open the log-entry dialog on exactly that gap; logging it removes the row |
 | `enter` | Timer panel | Stop the running timer; open the create dialog when idle |
 | `e` / `d` | entries list | Edit / delete the selected entry (delete is immediate, undoable for 5 seconds). On a gap row: nothing, and the status says `untracked gap · enter logs it` |
@@ -126,9 +126,9 @@ toggles, `enter` acts on the selection.
 | `/` | anywhere | Filter the list: opens the filter line (on the current filter, to edit it) and focuses the list; see [Filter](#filter) |
 | `esc` | entries list, filter applied | Clear the filter, keeping the selected entry selected (an error popup showing closes first) |
 | `tab` | anywhere | Cycle panel focus |
-| `r` | anywhere | Refresh from API |
+| `r` | anywhere | Refresh from API; ignored while a refresh is under way. Changes made meanwhile stay applied |
 | `?` | outside dialogs and the filter line | Open the help popup: every key, grouped; see [Help](#help) |
-| `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). With a delete pending or in flight, it is sent first and the app quits once it's answered (other keys wait; a delete that didn't go through is printed after exit); `q` again quits at once |
+| `q` / `ctrl+c` | anywhere | Quit (`esc` closes dialogs). Changes still waiting or in flight, a pending delete included, are sent first and the app quits once they're answered (other keys wait; a change that didn't go through is printed after exit); `q` again quits at once |
 
 The list keys (`j` / `k` through `[` / `]`) move the list selection from either panel,
 act on the listed rows under a filter, and never stop on a day header; `g` / `G` and

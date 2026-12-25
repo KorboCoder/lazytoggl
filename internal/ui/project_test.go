@@ -332,7 +332,7 @@ func newUnloadedDriver(t *testing.T) *driver {
 	d.m = mm.(Model)
 	mm, _ = d.m.Update(tickMsg(fixedNow))
 	d.m = mm.(Model)
-	d.feed(errMsg{toggl.ErrRateLimited})
+	d.feed(loadDoneMsg{errMsg{toggl.ErrRateLimited}})
 	return d
 }
 

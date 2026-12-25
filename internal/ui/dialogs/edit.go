@@ -583,20 +583,32 @@ func (d *Edit) description() string {
 	return desc
 }
 
-// draft is the entry as the form currently describes it.
-func (d *Edit) draft() toggl.TimeEntry {
-	e := d.orig
-	e.Description = d.description()
-	e.Start = d.start
-	// A project to create has no ID yet; the app fills it in after
-	// creating it (EditSubmitMsg.NewProject).
-	e.ProjectID = d.project.ID
-	e.Tags = d.tags
-	if !d.orig.Running() {
-		e.Stop = d.stop
-		e.Duration = int64(d.stop.Sub(d.start).Seconds())
+// edit is the fields the draft changed: the ones changes() lists.
+func (d *Edit) edit() EntryEdit {
+	o := d.orig
+	var out EntryEdit
+	if desc := d.description(); desc != o.Description {
+		out.Description = &desc
 	}
-	return e
+	if !d.start.Equal(o.Start) {
+		start := d.start
+		out.Start = &start
+	}
+	if !o.Running() && !d.stop.Equal(o.Stop) {
+		stop := d.stop
+		out.Stop = &stop
+	}
+	if d.project != (projectChoice{ID: o.ProjectID}) {
+		// A project to create has no ID yet; the app fills it in after
+		// creating it (EditSubmitMsg.NewProject).
+		id := d.project.ID
+		out.ProjectID = &id
+	}
+	if !slices.Equal(d.tags, toggl.NormalizeTags(o.Tags)) {
+		tags := d.tags
+		out.Tags = &tags
+	}
+	return out
 }
 
 // logCmd submits the log-entry dialog's draft as a new finished entry.
@@ -607,9 +619,8 @@ func (d *Edit) logCmd() tea.Cmd {
 }
 
 func (d *Edit) submitCmd() tea.Cmd {
-	e := d.draft()
-	newProject := d.project.NewName
-	return func() tea.Msg { return EditSubmitMsg{Entry: e, NewProject: newProject} }
+	msg := EditSubmitMsg{Orig: d.orig, Edit: d.edit(), NewProject: d.project.NewName}
+	return func() tea.Msg { return msg }
 }
 
 // clock formats a time of day, or a duration, as HH:MM (minutes floored).

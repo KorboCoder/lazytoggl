@@ -105,14 +105,18 @@ func (d *driver) exec(cmd tea.Cmd) {
 
 func (d *driver) feed(msg tea.Msg) {
 	d.t.Helper()
-	switch msg.(type) {
+	switch msg := msg.(type) {
 	case dataLoadedMsg, entryStartedMsg, entryStoppedMsg, entryPausedMsg, entryUpdatedMsg,
 		entryDeletedMsg, errMsg, projectCreatedMsg,
 		dialogs.CloseMsg, dialogs.StartSubmitMsg, dialogs.EditSubmitMsg, dialogs.LogSubmitMsg, entryLoggedMsg,
-		deleteFailedMsg:
+		deleteFailedMsg, changeDoneMsg, loadDoneMsg:
 		mm, cmd := d.m.Update(msg)
 		d.m = mm.(Model)
 		d.exec(cmd)
+	case tea.BatchMsg:
+		for _, c := range msg {
+			runSkippingTicks(d, c)
+		}
 	default:
 		// ticks, blinks, nil — the driver stays synchronous
 	}
