@@ -6,6 +6,34 @@ A lazygit-style TUI for [Toggl Track](https://toggl.com/track/), built with Go a
 **Status: Phase 2 — MVP.** Talks to the real Toggl API. See [docs/PLAN.md](docs/PLAN.md)
 for the roadmap.
 
+## Install with Nix
+
+Try it without installing (`-mock` uses fake data, no account needed):
+
+```sh
+nix run github:KorboCoder/lazytoggl -- -mock
+```
+
+Install it into your profile:
+
+```sh
+nix profile install github:KorboCoder/lazytoggl
+```
+
+Or add it to a NixOS, nix-darwin, or Home Manager flake:
+
+```nix
+inputs.lazytoggl.url = "github:KorboCoder/lazytoggl";
+
+# in a module that receives `inputs` and `pkgs`
+# (home.packages for Home Manager):
+environment.systemPackages = [
+  inputs.lazytoggl.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Builds for Linux (x86_64, aarch64) and Apple Silicon macOS.
+
 ## Run
 
 ```sh
