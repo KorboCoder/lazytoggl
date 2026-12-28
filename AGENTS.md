@@ -28,6 +28,8 @@ OpenSpec owns *what and why*. Superpowers owns *how the work gets executed*.
 - Check UI behavior with `go run . -mock`. Plain `go run .` hits the live Toggl API on
   the user's Free plan (30 requests/hour, 2 spent per launch), so run it only when the
   user asks.
+- After changing `go.mod` or `go.sum`, update `vendorHash` in `flake.nix` and check that
+  `nix build` passes.
 
 ## Tests
 

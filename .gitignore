@@ -11,3 +11,7 @@
 .DS_Store
 .idea/
 .vscode/
+
+# Nix build output
+/result
+/result-*
